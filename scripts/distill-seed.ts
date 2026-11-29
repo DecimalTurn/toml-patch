@@ -32,6 +32,11 @@ const api = await importFromTarget('src/index.ts');
 const fuzz2 = variant === 2 ? await importFromTarget('src/__tests__/fuzz-patch2.ts') : undefined;
 const fuzz3 = variant === 3 ? await importFromTarget('src/__tests__/fuzz-patch3.ts') : undefined;
 const fuzz4 = variant === 4 ? await importFromTarget('src/__tests__/fuzz-patch4.ts') : undefined;
+// Older targets predate the cross-parser check; without it the distiller
+// classifies seeds the way those targets' harnesses did.
+const crossParser = await importFromTarget('src/__tests__/fuzz-cross-parser.ts').catch(() => undefined);
+const crossParserMismatch: ((toml: string, ours: unknown) => string | undefined) | undefined =
+  crossParser?.crossParserMismatch;
 const { randomToml, SeededRandom } = randomizer;
 const { parse, patch } = api;
 const { generateMutation, applyMutation, deepClone, randomTomlFormat } = fuzz;
@@ -138,6 +143,12 @@ function canReplay(object: any, mutation: Mutation): boolean {
   return getAt(object, mutation.path) !== undefined;
 }
 
+// The harness reports both cross-parser checks as `cross-parser-mismatch`. The
+// distiller keeps them apart so reduction cannot trade an output disagreement
+// for a source one, and so the generated test asserts the right thing.
+const SOURCE_MISMATCH = 'cross-parser-mismatch:source';
+const OUTPUT_MISMATCH = 'cross-parser-mismatch:output';
+
 function failureStatus(source: string, testMutations: Mutation[] = mutations): string {
   let object: any;
   try {
@@ -145,6 +156,8 @@ function failureStatus(source: string, testMutations: Mutation[] = mutations): s
   } catch {
     return 'invalid-source';
   }
+  // Mirror the harness, which checks the source against smol-toml first.
+  if (crossParserMismatch?.(source, parse(source))) return SOURCE_MISMATCH;
   try {
     for (const mutation of testMutations) {
       if (!canReplay(object, mutation)) return 'invalid-mutations';
@@ -161,16 +174,13 @@ function failureStatus(source: string, testMutations: Mutation[] = mutations): s
     } catch {
       return 'roundtrip-mismatch';
     }
-    return JSON.stringify(normalize(object)) === JSON.stringify(normalize(reparsed))
-      ? 'ok'
-      : 'roundtrip-mismatch';
+    if (JSON.stringify(normalize(object)) !== JSON.stringify(normalize(reparsed))) {
+      return 'roundtrip-mismatch';
+    }
+    return crossParserMismatch?.(result, reparsed) ? OUTPUT_MISMATCH : 'ok';
   } catch {
     return 'patch-fail';
   }
-}
-
-function isFailure(source: string, testMutations: Mutation[] = mutations): boolean {
-  return failureStatus(source, testMutations) === targetStatus;
 }
 
 function removeRange(lines: string[], start: number, end: number): string {
@@ -179,7 +189,14 @@ function removeRange(lines: string[], start: number, end: number): string {
 
 let lines = generatedSource.split(/\r?\n/);
 if (lines.at(-1) === '') lines.pop();
-if (!isFailure(lines.join('\n'))) {
+const targetFailure =
+  targetStatus === 'cross-parser-mismatch' ? failureStatus(lines.join('\n')) : targetStatus;
+
+function isFailure(source: string, testMutations: Mutation[] = mutations): boolean {
+  return failureStatus(source, testMutations) === targetFailure;
+}
+
+if (!isFailure(lines.join('\n')) || !targetFailure.startsWith(targetStatus)) {
   throw new Error(`Seed ${seed} is not a ${targetStatus} failure under target ${target}`);
 }
 
@@ -287,22 +304,56 @@ try {
 } catch {
   // Failing seeds often fail before a patched document can be rendered.
 }
-const body = [
-  `test.fails('distilled regression for fuzz seed ${seed}', () => {`,
+const srcLines = [
   '  const src = dedent`',
   ...source.split('\n').map(line => `    ${line.replaceAll('`', '\\`').replaceAll('${', '\\${')}`),
   '  `;',
-  '',
-  '  const obj = parse(src) as any;',
-  ...mutations.map(mutation => `  ${mutationSource(mutation)}`),
-  '',
-  `  const result = patch(src, obj, ${formatSource(format)});`,
-  '  expect(parse(result)).toEqual(obj);',
-  expected === undefined
-    ? '  // TODO: assert exact output after the implementation fix.'
-    : `  // expect(result).toEqual(${JSON.stringify(expected)});`,
-  '});',
   ''
-].join('\n');
+];
+// Imported inside the test so an appended regression needs no new top-level
+// import in the target file (an unused one would fail lint).
+const importCrossParser = "  const { crossParserMismatch } = await import('./fuzz-cross-parser');";
+let testLines: string[];
+if (targetFailure === SOURCE_MISMATCH) {
+  // The source itself is the bug: a parser regression, with no patch step.
+  const rejected = crossParserMismatch!(source, parse(source))!.startsWith('smol-toml rejected');
+  testLines = rejected
+    ? [
+        `test.fails('distilled regression for fuzz seed ${seed}', () => {`,
+        ...srcLines,
+        '  // smol-toml rejects this document, so toml-patch should too.',
+        '  expect(() => parse(src)).toThrow();',
+        '});'
+      ]
+    : [
+        `test.fails('distilled regression for fuzz seed ${seed}', async () => {`,
+        importCrossParser,
+        ...srcLines,
+        '  // toml-patch and smol-toml read this document differently.',
+        '  expect(crossParserMismatch(src, parse(src))).toBeUndefined();',
+        '});'
+      ];
+} else {
+  const outputMismatch = targetFailure === OUTPUT_MISMATCH;
+  testLines = [
+    `test.fails('distilled regression for fuzz seed ${seed}', ${outputMismatch ? 'async ' : ''}() => {`,
+    ...(outputMismatch ? [importCrossParser] : []),
+    ...srcLines,
+    '  const obj = parse(src) as any;',
+    ...mutations.map(mutation => `  ${mutationSource(mutation)}`),
+    '',
+    `  const result = patch(src, obj, ${formatSource(format)});`,
+    '  expect(parse(result)).toEqual(obj);',
+    ...(outputMismatch
+      ? ['  // The output round-trips, but smol-toml rejects it or reads it differently.',
+         '  expect(crossParserMismatch(result, parse(result))).toBeUndefined();']
+      : []),
+    expected === undefined
+      ? '  // TODO: assert exact output after the implementation fix.'
+      : `  // expect(result).toEqual(${JSON.stringify(expected)});`,
+    '});'
+  ];
+}
+const body = [...testLines, ''].join('\n');
 writeFileSync(resolve(output), body);
 console.log(JSON.stringify({ seed, target, lines: lines.length, mutations: mutations.map(mutation => `${mutation.kind} ${mutation.path.join('.')}`) }));
