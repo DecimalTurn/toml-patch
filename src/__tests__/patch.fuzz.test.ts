@@ -5251,4 +5251,140 @@ describe('regressions from fuzz7 sweep', () => {
     `);
     expect(parse(result)).toEqual(obj);
   });
+
+  // patch() throws "Node not found at orders.0.lines.3". The scalar turns
+  // `orders` into an inline array, rebuilt as a whole, but the move of the
+  // nested `lines` entries is still applied to the old `[[orders.lines]]`.
+  // Reduced from fuzz7 seed 16610 (also fuzz7 seeds 52230, 79614 and 93182).
+  test.fails('appending a scalar to an array of tables while removing and inserting entries of a nested one', () => {
+    const src = dedent`
+      [[orders]]
+
+      [[orders.lines]]
+      sku = "a"
+
+      [[orders.lines]]
+      sku = "b"
+
+      [[orders.lines]]
+      sku = "c"
+
+      [[orders]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.orders.push('note');
+    obj.orders[0].lines.splice(0, 0, { sku: 'z' });
+    obj.orders[0].lines.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      orders = [ { lines = [ { sku = "z" }, { sku = "a" }, { sku = "c" } ] }, {}, "note" ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The round trip keeps `[groups.routes.args]` and loses `weight`. The diff
+  // removes `groups[0]` first, so `groups[1].routes[1]` is the old third
+  // entry's second route, but its key changes are merged into one edit
+  // because the original `groups[1]` has no `routes[1]`.
+  // Reduced from fuzz7 seed 99741.
+  test.fails('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups.routes]]
+      id = "a"
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups.routes]]
+      id = "c"
+
+      [groups.routes.args]
+      value = 2
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].routes.splice(1, 0, { id: 'b', weight: 5 });
+    obj.groups.splice(0, 1);
+    obj.groups[1].routes.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups.routes]]
+      id = "b"
+      weight = 5
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The output writes "note" twice. The diff removes `groups[0]` first, so
+  // the changes to `groups[1].routes` target the old fourth entry, while
+  // the original `groups[1]` is the entry whose `routes` is a plain table.
+  // Reduced from fuzz7 seed 68378.
+  test.fails('appending a scalar to a nested array of tables in a later entry, then removing two entries', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups.routes]]
+      id = "a"
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "d"
+
+      [groups.routes.args]
+      value = 2
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[3].routes.splice(2, 0, 'note');
+    obj.groups.splice(0, 1);
+    obj.groups.splice(1, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+      routes = [ { id = "c" }, { id = "d", args = { value = 2 } }, "note" ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
 });
