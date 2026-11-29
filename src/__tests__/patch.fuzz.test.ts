@@ -5388,4 +5388,58 @@ describe('regressions from fuzz7 sweep', () => {
     `);
     expect(parse(result)).toEqual(obj);
   });
+
+  // patch() throws "Node not found at groups.1.routes.3". The diff removes
+  // `groups[0]` first, then inserts at the front of `groups[1].routes`, moves
+  // and removes routes. The original `groups[1]` is the entry whose `routes`
+  // is a plain table, so the insert and the removal are merged into one edit
+  // and the move points at a route that doesn't exist.
+  // Reduced from fuzz7 seed 212949.
+  test.fails('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry in front of others', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "d"
+
+      [[groups.routes]]
+      id = "e"
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].routes.splice(0, 0, { id: 'c', weight: 5 });
+    obj.groups.splice(0, 1);
+    obj.groups[1].routes.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+      weight = 5
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "e"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
 });

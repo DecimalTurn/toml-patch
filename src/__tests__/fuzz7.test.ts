@@ -44,3 +44,21 @@ test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
   const result = fuzzOne7(seed);
   expect(result.status, result.error).toBe('ok');
 });
+
+// Seeds that failed in a sweep of seeds 100,000–499,999. Each group names its
+// readable reduction in the "regressions from fuzz7 sweep" block of
+// patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
+// move the seed to `historicalSeeds`.
+const knownFailures: { cause: string; seeds: number[] }[] = [
+  {
+    cause: 'inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry in front of others',
+    seeds: [212949]
+  }
+];
+
+describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {
+  test.fails.each(seeds)('fuzz7 seed %d', (seed) => {
+    const result = fuzzOne7(seed);
+    expect(result.status, result.error).toBe('ok');
+  });
+});
