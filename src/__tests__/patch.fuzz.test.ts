@@ -5341,7 +5341,7 @@ describe('regressions from fuzz7 sweep', () => {
   // the changes to `groups[1].routes` target the old fourth entry, while
   // the original `groups[1]` is the entry whose `routes` is a plain table.
   // Reduced from fuzz7 seed 68378.
-  test.fails('appending a scalar to a nested array of tables in a later entry, then removing two entries', () => {
+  test('appending a scalar to a nested array of tables in a later entry, then removing two entries', () => {
     const src = dedent`
       [[groups]]
 
