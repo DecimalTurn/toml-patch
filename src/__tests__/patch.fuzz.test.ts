@@ -5505,3 +5505,36 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 });
+
+describe('regressions from fuzz8 sweep', () => {
+  // patch() throws "Node not found at items": the Add for the new key looks
+  // `items` up in the updated document, where an array of tables has no node
+  // of its own, only its `[[items]]` entries. Fails on 3.3.2 too.
+  // Reduced from fuzz8 seed 102 (and most failures of seeds 0–999).
+  test.fails('adding an array of tables at the root', () => {
+    const src = dedent`
+      name = "alpha"
+
+      [settings]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.items = [{ sku: 'apple' }, { sku: 'banana' }];
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      name = "alpha"
+
+      [settings]
+      mode = "strict"
+
+      [[items]]
+      sku = "apple"
+
+      [[items]]
+      sku = "banana"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+});
