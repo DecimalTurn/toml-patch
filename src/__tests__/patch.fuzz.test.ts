@@ -5543,7 +5543,7 @@ describe('regressions from fuzz8 sweep', () => {
   // the writer looked for the key among the inline table's items instead of
   // swapping the key itself. Renaming a key with a scalar value works. Fails
   // on 3.3.2 too. Reduced from fuzz8 seed 735 (also fuzz8 seed 454).
-  test.fails('renaming a key whose value is an inline table', () => {
+  test('renaming a key whose value is an inline table', () => {
     const src = dedent`
       [server]
       name = "alpha"
