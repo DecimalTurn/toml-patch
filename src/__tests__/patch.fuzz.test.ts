@@ -4963,7 +4963,7 @@ describe('known failures from fuzz7 sweep', () => {
   });
 
   // Reduced from aot-general seed 887.
-  test.fails('removing an array-of-tables entry and inserting a scalar at the front', () => {
+  test('removing an array-of-tables entry and inserting a scalar at the front', () => {
     const src = dedent`
       [[lines]]
 
