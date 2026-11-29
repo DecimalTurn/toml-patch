@@ -13688,12 +13688,13 @@ describe('escape sequence case', () => {
 
 // A rename is inferred when one key disappears and another key appears holding an
 // equal value. The rename edits the key in place and never rebuilds the value, so the
-// value's shape should not matter. Primitives and arrays of primitives already work. These
-// container values all throw while the replacement key is resolved, which aborts the
-// whole patch instead of renaming the key. Each test is marked `.fails` until fixed.
+// value's shape should not matter. Primitives and arrays of primitives already work.
+// Inline-table values used to throw "Item not found in parent for replace": the writer
+// looked for the key among the inline table's items instead of swapping the key itself.
+// A test marked `.fails` still throws while the replacement key is resolved, which
+// aborts the whole patch instead of renaming the key.
 describe('renaming a key whose value is a container', () => {
-  test.fails('renames a key holding a single-line inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a single-line inline table', () => {
     const source = 'holder = { a = 1 }\n';
     const result = patch(source, { renamed: { a: 1 } });
 
@@ -13701,8 +13702,7 @@ describe('renaming a key whose value is a container', () => {
     expect(result).toBe('renamed = { a = 1 }\n');
   });
 
-  test.fails('renames a key holding a multi-line inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a multi-line inline table', () => {
     const source = dedent`
       holder = {
         a = 1,
@@ -13720,8 +13720,7 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames a key holding a nested inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a nested inline table', () => {
     const source = 'holder = { inner = { a = 1 } }\n';
     const result = patch(source, { renamed: { inner: { a: 1 } } });
 
@@ -13729,8 +13728,7 @@ describe('renaming a key whose value is a container', () => {
     expect(result).toBe('renamed = { inner = { a = 1 } }\n');
   });
 
-  test.fails('renames an inline-table-valued row inside a section', () => {
-    // Throws: Item not found in parent for replace
+  test('renames an inline-table-valued row inside a section', () => {
     const source = dedent`
       [t]
       holder = { a = 1 }
@@ -13744,8 +13742,7 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames an inline-table-valued row inside an array of tables', () => {
-    // Throws: Item not found in parent for replace
+  test('renames an inline-table-valued row inside an array of tables', () => {
     const source = dedent`
       [[t]]
       holder = { a = 1 }
