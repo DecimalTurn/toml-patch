@@ -4622,7 +4622,20 @@ function handleStructuralEdit(
           tail = { [change.path[k]]: tail };
         }
       }
-      const tailDoc = parseJS(tail, format);
+      // The tail is rendered as if it sat at the document root, but its keys
+      // are nested `tailBaseDepth` levels deep, so lower inlineTableStart by
+      // that much: under inlineTableStart 2, `config` in
+      // `servers[0].ports = { number, config = { … } }` is at depth 2 and
+      // must stay inline, as stringify() writes it. Keep it at 1 or more so
+      // the tail's own top-level table can still be a section, which is how
+      // a replaced value that was written as sections keeps that style.
+      // inlineTableStart 0 asks for no sections at all and stays as it is.
+      const inlineTableStart = format.inlineTableStart ?? 1;
+      const tailBaseDepth = isTableArrayValue(jsValue) ? fullChangedKey.length - 1 : entryKey.length;
+      const tailFormat = inlineTableStart === 0
+        ? format
+        : resolveTomlFormat({ ...format, inlineTableStart: Math.max(1, inlineTableStart - tailBaseDepth) }, format);
+      const tailDoc = parseJS(tail, tailFormat);
       const tailToml = toTOML(tailDoc.items, format);
       const tailCst = Array.from(parseTOML(tailToml));
 
@@ -4653,12 +4666,12 @@ function handleStructuralEdit(
         }
 
         // A sub-table of a section inserted from the tail (`[[route]]` then
-        // `[route.args]` under inlineTableStart 2, or `[ports]` then
-        // `[ports.config]`) goes right after it, re-keyed the same way.
-        // Flattening it into the entry instead wrote a dotted
-        // `route.args.value = 1` or `ports.config.mode = "strict"` above the
-        // section's header, which redefines the key (fuzz seed 2363, and a
-        // review of the 2402 fix).
+        // `[route.args]`, or `[ports]` then `[ports.config]`, inside a
+        // `[[groups]]` entry under inlineTableStart 3) goes right after it,
+        // re-keyed the same way. Flattening it into the entry instead wrote a
+        // dotted `route.args.value = 1` or `ports.config.mode = "strict"`
+        // above the section's header, which redefines the key (fuzz seed
+        // 2363, and a review of the 2402 fix).
         if (isTable(item) && renderedSection
             && keyStartsWith((item as Table).key.item.value, renderedSection.key)) {
           insertReplacementTableArray(

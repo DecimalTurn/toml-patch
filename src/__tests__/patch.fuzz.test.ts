@@ -4904,11 +4904,13 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // With inlineTableStart 2, the replacement for `ports` is written as
-  // `[ports]` plus a `[ports.config]` sub-table. Once `[servers.ports]` was
-  // kept as a section, the sub-table was still flattened into a dotted
-  // `ports.config.mode = "strict"` above it, which defines `ports` before its
-  // header. Found in review of the fix for aot-general seed 2402.
+  // The replacement for `ports` used to be rendered as if it sat at the
+  // document root, so under inlineTableStart 2 `config` (depth 2, counting
+  // `servers`) came out as a `[ports.config]` sub-table. Once
+  // `[servers.ports]` was kept as a section, that sub-table was flattened
+  // into a dotted `ports.config.mode = "strict"` above it, which defines
+  // `ports` before its header. `config` is now inline, as stringify() writes
+  // it. Found in review of the fix for aot-general seed 2402.
   test('replacing a nested array of tables in an entry with a table that has a sub-table (inlineTableStart 2)', () => {
     const src = dedent`
       [[servers]]
@@ -4928,14 +4930,14 @@ describe('regressions from fuzz7 sweep', () => {
 
       [servers.ports]
       number = 8080
-
-      [servers.ports.config]
-      mode = "strict"
+      config = { mode = "strict" }
     `);
     expect(parse(result)).toEqual(obj);
   });
 
-  // The same with two levels of sub-tables (inlineTableStart 3).
+  // The same with two levels of sub-tables under inlineTableStart 3: `config`
+  // (depth 2) is a section after `[servers.ports]`, and `limits` (depth 3)
+  // is inline.
   test('replacing a nested array of tables in an entry with a table that has nested sub-tables (inlineTableStart 3)', () => {
     const src = dedent`
       [[servers]]
@@ -4958,9 +4960,7 @@ describe('regressions from fuzz7 sweep', () => {
 
       [servers.ports.config]
       mode = "strict"
-
-      [servers.ports.config.limits]
-      max = 5
+      limits = { max = 5 }
     `);
     expect(parse(result)).toEqual(obj);
   });
@@ -5168,8 +5168,10 @@ describe('regressions from fuzz7 sweep', () => {
   // array of tables of the removed entry. Rendered as `[[route]]` plus a
   // `[route.args]` sub-table, the sub-table used to be flattened into a dotted
   // `route.args.value = 1` above the `[[groups.route]]` header, which
-  // redefines `route`. Reduced from aot-format seed 2363 (also aot-format
-  // seed 914).
+  // redefines `route`. The diff rewrites `route`, so `args` (depth 2,
+  // counting `groups`) follows inlineTableStart and is inline, unlike the
+  // `[groups.route.args]` section that applying the edits one at a time
+  // keeps. Reduced from aot-format seed 2363 (also aot-format seed 914).
   test('removing a nested array-of-tables entry and a parent entry (inlineTableStart 2)', () => {
     const src = dedent`
       [[groups]]
@@ -5199,9 +5201,7 @@ describe('regressions from fuzz7 sweep', () => {
       [[groups]]
 
       [[groups.route]]
-
-      [groups.route.args]
-      value = 1
+      args = { value = 1 }
     `);
     expect(parse(result)).toEqual(obj);
   });
