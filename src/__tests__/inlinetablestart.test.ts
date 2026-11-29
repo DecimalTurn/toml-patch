@@ -331,7 +331,7 @@ name = "test"
 
     // patch() writes `limits = { cpu = { max = 2 } }` in the entry. The same
     // change under a plain `[server]` table follows inlineTableStart.
-    test.fails('adding a nested object to an entry writes a section for depth 1 with inlineTableStart = 2', () => {
+    test('adding a nested object to an entry writes a section for depth 1 with inlineTableStart = 2', () => {
       const existing = dedent`
         [[servers]]
         name = "alpha"
