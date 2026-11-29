@@ -4619,6 +4619,17 @@ function handleStructuralEdit(
             }
             continue;
           }
+          // An empty table has no rows to flatten, so flattening would drop
+          // the key: replacing `[[servers.ports]]` with `{}` lost `ports`
+          // (fuzz seed 2402). Keep it as a `[servers.ports]` section where
+          // the old sub-entries sat, separated by a blank line like any
+          // other section header.
+          if (!((item as Table).items as TreeNode[]).some(isKeyValue)) {
+            insertReplacementTableArray(
+              original, item as Table, entryKey, sectionInsertIndex++, format, commentEligibleNodes, 2
+            );
+            continue;
+          }
           for (const row of (item as Table).items as TreeNode[]) {
             if (!isKeyValue(row)) continue;
             rekeyKeyValue(row, tableKey.concat(row.key.value), format);
@@ -5413,7 +5424,8 @@ function insertReplacementTableArray(
   parentKey: string[],
   index: number,
   format: TomlFormat,
-  commentEligibleNodes: WeakSet<TreeNode>
+  commentEligibleNodes: WeakSet<TreeNode>,
+  leadingLines = 1
 ): void {
   const keyNode = section.key.item;
   const oldRaw = keyNode.raw;
@@ -5426,7 +5438,7 @@ function insertReplacementTableArray(
     section.key.loc.end.column += delta;
   }
 
-  insert(document, document, section, index, undefined, undefined, 1);
+  insert(document, document, section, index, undefined, undefined, leadingLines);
   commentEligibleNodes.add(section);
 }
 

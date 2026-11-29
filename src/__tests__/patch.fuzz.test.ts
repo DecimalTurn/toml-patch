@@ -4788,8 +4788,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // Same shape: after the edits `servers[0].ports` must stay an empty table,
-  // but the output drops it.
+  // Same shape. The diff pairs the entries by position: it edits `servers[0]`
+  // in place, turning its `[[servers.ports]]` into an empty table, and removes
+  // `servers[1]`. Replacing the nested array of tables with `{}` dropped
+  // `ports` instead of writing an empty `[servers.ports]` section.
   // Reduced from aot-general seed 2402.
   test('emptying a header-only table in a later entry and removing the earlier entry', () => {
     const src = dedent`

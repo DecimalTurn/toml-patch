@@ -9,7 +9,10 @@ const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
     237, 368, 373, 382, 533, 598, 660, 766, 793, 821, 904, 945, 1032, 1036, 1115, 1133,
     1155, 1314, 1443, 1457, 1458, 1489, 1654, 1982, 2072, 2079, 2194, 2278, 2333, 2338,
     2342, 2346, 2375, 2505, 2561, 2612, 2621, 2704, 2706, 2808, 2841, 2923, 3231, 3322,
-    3399
+    3399,
+    // Replacing a nested array of tables inside an entry with an empty table
+    // dropped the key.
+    2402
   ]
 };
 
@@ -26,10 +29,6 @@ for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzPro
 // of patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
 // remove the seed from this list.
 const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[]>> }[] = [
-  {
-    cause: 'emptying a header-only table in a later entry and removing the earlier entry',
-    seeds: { 'aot-general': [2402] }
-  },
   {
     cause: 'removing and inserting entries in one array of tables throws "Node not found"',
     seeds: {
