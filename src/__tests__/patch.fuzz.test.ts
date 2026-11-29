@@ -5106,7 +5106,7 @@ describe('known failures from fuzz7 sweep', () => {
   // The output writes `route.args.value = 1` as a dotted key and then opens
   // `[[groups.route]]` in the same entry, which redefines `route`.
   // Reduced from aot-format seed 2363 (also aot-format seed 914).
-  test.fails('removing a nested array-of-tables entry and a parent entry (inlineTableStart 2)', () => {
+  test('removing a nested array-of-tables entry and a parent entry (inlineTableStart 2)', () => {
     const src = dedent`
       [[groups]]
 
