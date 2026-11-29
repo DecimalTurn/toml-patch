@@ -5103,9 +5103,12 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The output writes `route.args.value = 1` as a dotted key and then opens
-  // `[[groups.route]]` in the same entry, which redefines `route`.
-  // Reduced from aot-format seed 2363 (also aot-format seed 914).
+  // The diff edits `groups[1].route` from `{ args = {} }` into the nested
+  // array of tables of the removed entry. Rendered as `[[route]]` plus a
+  // `[route.args]` sub-table, the sub-table used to be flattened into a dotted
+  // `route.args.value = 1` above the `[[groups.route]]` header, which
+  // redefines `route`. Reduced from aot-format seed 2363 (also aot-format
+  // seed 914).
   test('removing a nested array-of-tables entry and a parent entry (inlineTableStart 2)', () => {
     const src = dedent`
       [[groups]]
@@ -5138,6 +5141,43 @@ describe('known failures from fuzz7 sweep', () => {
 
       [groups.route.args]
       value = 1
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement with the default format: the sub-table stays inline. The new
+  // `[[groups.route]]` header follows the blank-line spacing of the
+  // `[groups.route.args]` section it replaces.
+  test('removing a nested array-of-tables entry and a parent entry', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [groups.route.args]
+
+      [[groups]]
+
+      [[groups.route]]
+
+      [[groups.route]]
+
+      [groups.route.args]
+      value = 1
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].route.splice(0, 1);
+    obj.groups.splice(1, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [[groups.route]]
+      args = { value = 1 }
     `);
     expect(parse(result)).toEqual(obj);
   });

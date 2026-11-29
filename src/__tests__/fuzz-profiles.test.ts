@@ -11,7 +11,11 @@ const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
     // The same merge with inlineTableStart 2 defined a key twice, and with
     // inlineTableStart 0 dropped the intermediate key of a nested array of
     // tables.
-    1204, 2053, 2124
+    1204, 2053, 2124,
+    // Replacing a table with a nested array of tables whose entry has a
+    // sub-table (inlineTableStart 2) flattened the sub-table into dotted keys
+    // above the new `[[…]]` header.
+    914, 2363
   ],
   // A table defined only by a sub-table header in a later array-of-tables entry
   // was replaced by a scalar inside an earlier entry's section with the same key.
@@ -42,10 +46,6 @@ for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzPro
 // of patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
 // remove the seed from this list.
 const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[]>> }[] = [
-  {
-    cause: 'removing nested and parent entries writes a dotted key before an array-of-tables header (inlineTableStart 2)',
-    seeds: { 'aot-format': [914, 2363] }
-  },
   {
     cause: 'removing the entry that owns a sub-table, then inserting around it',
     seeds: { aot: [1399], 'aot-format': [1399] }

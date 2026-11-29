@@ -4547,6 +4547,17 @@ function handleStructuralEdit(
       // Remember where the old sub-entries sat so a replacement [[section]]
       // takes their place rather than drifting below later siblings.
       const removedIndex = toRemove.length > 0 ? original.items.indexOf(toRemove[0]) : -1;
+      // Replacement sections follow the spacing of the sections they replace,
+      // or of the array's other sub-sections: a blank line before each, or
+      // none.
+      const spacingSample = toRemove.length > 0
+        ? toRemove[0]
+        : (original.items as TreeNode[]).find(node =>
+          (isTable(node) || isTableArray(node))
+            && node.key.item.value.length > entryKey.length
+            && keyStartsWith(node.key.item.value, entryKey)
+        );
+      const sectionLeadingLines = spacingSample ? sectionLeadingLinesBefore(original, spacingSample) : 1;
       for (const prefixNode of toRemove) {
         removeMember(original, original, prefixNode);
       }
@@ -4606,9 +4617,28 @@ function handleStructuralEdit(
         }
       };
 
+      // Key of the last `[[section]]` rendered from the tail: a `[table]`
+      // rendered after it with a longer key belongs to that new entry.
+      let renderedTableArrayKey: string[] | undefined;
+
       for (const item of tailCst) {
         if (isKeyValue(item)) {
           upsertEntryKeyValue(item);
+          continue;
+        }
+
+        // A sub-table of a `[[section]]` rendered from the tail
+        // (`[[route]]` then `[route.args]` under inlineTableStart 2) goes
+        // right after it, re-keyed the same way. Flattening it into the
+        // entry instead wrote `route.args.value = 1` above the
+        // `[[groups.route]]` header, which redefines `route` (fuzz seed
+        // 2363).
+        if (isTable(item) && renderedTableArrayKey
+            && keyStartsWith((item as Table).key.item.value, renderedTableArrayKey)) {
+          insertReplacementTableArray(
+            original, item as Table, fullChangedKey.slice(0, -1), sectionInsertIndex++, format,
+            commentEligibleNodes, sectionLeadingLines
+          );
           continue;
         }
 
@@ -4660,8 +4690,10 @@ function handleStructuralEdit(
         }
 
         if (isTableArray(item)) {
+          renderedTableArrayKey = item.key.item.value;
           insertReplacementTableArray(
-            original, item, fullChangedKey.slice(0, -1), sectionInsertIndex++, format, commentEligibleNodes
+            original, item, fullChangedKey.slice(0, -1), sectionInsertIndex++, format, commentEligibleNodes,
+            sectionLeadingLines
           );
         }
       }
@@ -5434,6 +5466,17 @@ function ownedSectionsEndIndex(document: Document, owner: Table | TableArray, fo
     index = document.items.indexOf(item) + 1;
   }
   return index;
+}
+
+/**
+ * The `leadingLines` that reproduces the gap above `node`: 2 when a blank
+ * line separates it from the item before it, 1 when nothing does.
+ */
+function sectionLeadingLinesBefore(document: Document, node: TreeNode): number {
+  const index = (document.items as TreeNode[]).indexOf(node);
+  if (index <= 0) return 1;
+  const gap = node.loc.start.line - document.items[index - 1].loc.end.line;
+  return gap >= 2 ? 2 : 1;
 }
 
 /**
