@@ -67,6 +67,7 @@
     "fuzz5": "npx -y tsx scripts/fuzz-run5.ts --seed 0 --to 9999 --progress 100",
     "fuzz6": "npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999 --progress 100",
     "fuzz7": "npx -y tsx scripts/fuzz-run7.ts --seed 0 --to 9999 --progress 100",
+    "fuzz8": "npx -y tsx scripts/fuzz-run8.ts --seed 0 --to 9999 --progress 100",
     "bench:bundle-size": "node benchmark/bundle-size.mjs",
     "bench:parse": "node benchmark/parse-benchmark.mjs",
     "bench:stringify": "node benchmark/stringify-benchmark.mjs",
@@ -88,6 +89,7 @@
   },
   "devDependencies": {
     "@decimalturn/toml-patch": "npm:@decimalturn/toml-patch@3.3.2",
+    "@faker-js/faker": "^10.6.0",
     "@js-temporal/polyfill": "^0.5.1",
     "@playwright/test": "^1.59.1",
     "@types/js-yaml": "^4.0.0",
