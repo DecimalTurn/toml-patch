@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patching: removing and inserting entries in the same `[[array]]` no longer throws "Node not found". It also no longer defines a key twice in entries that own sub-tables, or drops the intermediate key of a nested `[[catalog.section.items]]`.
 - Patching: removing an `[[array]]` entry and inserting a scalar into the same array, which rewrites it as an inline array, no longer throws "Node not found".
 - Patching: replacing a table in an `[[array]]` entry with a nested `[[array]]` whose entries have sub-tables now writes each sub-table as a section after its new entry, instead of as dotted keys above the new `[[…]]` header (which redefined the key). New sections follow the blank-line spacing of the sections they replace.
+- Patching: removing an `[[array]]` entry that owns a sub-table while inserting entries before it no longer writes an inserted entry twice, loses another, or leaves the removed entry's `[lines.discount]` sub-table behind.
 
 ## [3.3.4] - 2026-11-27
 

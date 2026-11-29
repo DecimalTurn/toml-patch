@@ -588,6 +588,16 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
       if (firstEntry && isTableArray(firstEntry)) continue;
     }
 
+    // Likewise for keys of an array-of-tables entry: every entry has a
+    // `[[header]]` of its own, so an index missing from `original` only means
+    // an Add earlier in the same array shifted it. Merging such a Remove and
+    // Add into an Edit of the entry wrote the wrong values into the wrong
+    // entry (aot seed 1399).
+    if (typeof last(parentPath) === 'number') {
+      const firstEntry = tryFindByPath(original, parentPath.slice(0, -1).concat(0));
+      if (firstEntry && isTableArray(firstEntry)) continue;
+    }
+
     const key = JSON.stringify(parentPath);
     let group = groups.get(key);
     if (!group) {

@@ -5,9 +5,15 @@ import { runProfile, type FuzzProfile } from './fuzz-profiles';
 const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
   // Removing and inserting entries in one array of tables merged them into a
   // single edit of the whole array: patch() threw "Node not found".
-  aot: [583, 1310, 1367, 1685, 1825, 2630, 2909],
+  aot: [
+    583, 1310, 1367, 1685, 1825, 2630, 2909,
+    // An Add at the front shifted the index of the entry whose keys changed,
+    // and the shifted keys were merged into a wrong edit of that entry.
+    1399
+  ],
   'aot-format': [
     583, 1310, 1367, 1685, 1825, 2630, 2909,
+    1399,
     // The same merge with inlineTableStart 2 defined a key twice, and with
     // inlineTableStart 0 dropped the intermediate key of a nested array of
     // tables.
@@ -39,24 +45,3 @@ for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzPro
     expect(result.status, result.error).toBe('ok');
   });
 }
-
-// Seeds that failed in a sweep of seeds 0–3499 of the AOT profiles, each run
-// with the mutation count its profile defines. Each group names its readable
-// reduction in the "known failures from fuzz7 sweep" block
-// of patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
-// remove the seed from this list.
-const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[]>> }[] = [
-  {
-    cause: 'removing the entry that owns a sub-table, then inserting around it',
-    seeds: { aot: [1399], 'aot-format': [1399] }
-  },
-];
-
-describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {
-  for (const [profile, list] of Object.entries(seeds) as [FuzzProfile, number[]][]) {
-    test.fails.each(list)(`${profile} seed %d`, (seed) => {
-      const result = runProfile(seed, profile);
-      expect(result.status, result.error).toBe('ok');
-    });
-  }
-});

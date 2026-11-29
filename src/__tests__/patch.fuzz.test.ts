@@ -5182,8 +5182,11 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The output writes the first inserted entry twice, loses the second one, and
-  // leaves `[lines.discount]` behind although its entry was removed.
+  // The diff inserts the front entry, then removes `discount` from and adds
+  // `sku` to `lines[3]`, which only exists after that insertion. Those two
+  // changes used to be merged into one edit of the entry, so the output wrote
+  // the first inserted entry twice, lost the second one, and left
+  // `[lines.discount]` behind although its entry was removed.
   // Reduced from aot seed 1399 (also aot-format seed 1399).
   test('removing the entry that owns a sub-table, then inserting entries at the front and the end', () => {
     const src = dedent`
