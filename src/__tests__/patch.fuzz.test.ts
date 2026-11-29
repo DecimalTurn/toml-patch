@@ -5289,7 +5289,7 @@ describe('regressions from fuzz7 sweep', () => {
   // entry's second route, but its key changes are merged into one edit
   // because the original `groups[1]` has no `routes[1]`.
   // Reduced from fuzz7 seed 99741.
-  test.fails('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry', () => {
+  test('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry', () => {
     const src = dedent`
       [[groups]]
 
