@@ -26,8 +26,8 @@ correctly (see `src/__tests__/fuzz-patch.ts` and its `randomizer.ts`).
 Once every failing seed in a window is fixed and each previously-failing seed
 re-runs clean, the window is done — there is no need to re-sweep the *entire*
 range a second time. For variant 1, check just the previously failing seeds
-with `scripts/fuzz-run1.ts --seed <N> --to <N>`. For variant 5, use
-`scripts/fuzz-run5.ts --seed <N> --to <N>`. A fresh full sweep only matters
+with `scripts/fuzz-run1.ts --seed <N> --to <N>`. For variants 5 and 7, use
+`scripts/fuzz-run5.ts` or `scripts/fuzz-run7.ts` the same way. A fresh full sweep only matters
 when you change core logic and want a broad regression signal.
 
 ## Fuzz suite variants
@@ -37,6 +37,11 @@ versions. Variant 1 is the original general harness. Variants 2, 3 and 4 reuse t
 `src/__tests__/fuzz-patch.ts` and change the generated source, mutations or
 format options. Variant 5 uses its own structure-first generator because the
 general randomizer rarely creates the AOT ownership layouts it targets.
+
+Each variant defines how many mutations a seed applies: three for variants 1
+through 4 and 7, one for variants 5 and 6. The runners and `pnpm run fuzzN`
+use that count, so a seed number and a variant number identify one run. Pass
+`--mutations N` to a runner only to override it while investigating a seed.
 
 ### Variant 1: general patch fuzzing
 
@@ -104,10 +109,9 @@ general randomizer rarely creates the AOT ownership layouts it targets.
   broad fuzz sweeps.
 - **Coverage boundary:** Variant 5 is intentionally AOT-focused. It currently
   does not provide variant 4's date precision and full format randomization.
-  Its default is one mutation per seed. Every four consecutive seeds cover all
-  four mutation classes, while keeping failures easy to reproduce. Passing
-  `--mutations 3` applies additional deterministic mutations after the
-  seed-selected first operation. It does not generate dotted-key assignments
+  It applies one mutation per seed. Every four consecutive seeds cover all
+  four mutation classes, while keeping failures easy to reproduce. Variant 7
+  runs the same generator with three mutations per seed. It does not generate dotted-key assignments
   or inline tables, delete arbitrary table properties, or replace a table
   property with a scalar. Those are the key shapes and operations in
   [issue #335](https://github.com/DecimalTurn/toml-patch/issues/335).
@@ -135,6 +139,20 @@ general randomizer rarely creates the AOT ownership layouts it targets.
 - **Latest clean sweep:** On 2026-11-14, seeds 0 through 100,000 inclusive
   (100,001 seeds, one mutation per seed) passed after rebasing onto `fix-335`.
 
+### Variant 7: combined structure-first AOT edits
+
+- **Implementation:** `src/__tests__/fuzz-patch7.ts`
+- **Runner:** `scripts/fuzz-run7.ts`, `pnpm run fuzz7`
+- **Purpose:** Runs variant 5's generator and mutation rotation with three
+  mutations per seed. For the same seed, the source and the first three
+  mutations match variant 5 run with three mutations.
+- **Why it exists:** Most AOT bugs only appear when edits combine, such as
+  removing one entry and inserting another in the same array. Over seeds 0
+  through 3,499, variant 5 finds no failures with one mutation per seed, while
+  three mutations find four.
+- **Coverage boundary:** The same as variant 5. A failure is harder to
+  attribute to one edit; distill it before investigating.
+
 ### Patch-lite fuzzing
 
 - **Implementation:** `src/__tests__/fuzz-patch-lite.ts`
@@ -152,7 +170,8 @@ general randomizer rarely creates the AOT ownership layouts it targets.
 
 Use variant 1 for broad general coverage, variant 2 for dotted-key spacing,
 variant 3 for layout and multiline behavior, variant 4 for date and format
-precision and variant 5 for AOT ownership boundaries. A future variant should
+precision, variant 5 for AOT ownership boundaries, variant 6 for structural
+deletion and replacement and variant 7 for combined AOT edits. A future variant should
 prefer composing a new structure generator or mutation strategy with the
 shared format-aware harness rather than silently replacing another variant's
 coverage. In particular, variant 5 is an AOT topology mode, not a replacement
@@ -163,9 +182,12 @@ for variant 4.
 The shared lifecycle is exposed by `runFuzz` in
 `src/__tests__/fuzz-patch.ts`. Profiles in `src/__tests__/fuzz-profiles.ts`
 combine generators transforms mutation strategies format generators and
-comparators without duplicating patch and round-trip handling:
+comparators without duplicating patch and round-trip handling. Each profile
+defines its mutation count (three for every profile below). `runProfile` takes
+an optional count, and the seed inspector and `distill-profile.ts` take
+`--mutations`, only to override it.
 
-- `aot`: the structure-first generator with one forced AOT removal;
+- `aot`: the structure-first generator with AOT removals only;
 - `aot-format`: AOT topology with randomized layout and full format options;
 - `aot-general`: AOT topology with the general random mutation strategy;
 - `general-format`: the general generator with variant 4 date and format policies.
@@ -223,7 +245,7 @@ Dates are compared by instant, so writing `09:15:30.7` where the value holds
 750 ms fails the round trip instead of passing as a formatting difference.
 
 ```powershell
-npx -y tsx scripts/fuzz-run4.ts --seed 0 --to 2000 --mutations 3
+npx -y tsx scripts/fuzz-run4.ts --seed 0 --to 2000
 ```
 
 `src/__tests__/fuzz4.test.ts` runs a bounded seed range on every test run.
@@ -248,14 +270,14 @@ Run the focused corpus with:
 pnpm run fuzz5
 ```
 
-The default is one mutation per seed, so each failure points to the seed's
-selected operation. Passing `--mutations 3` to `scripts/fuzz-run5.ts` applies
-two more deterministic AOT mutations after that first operation. Pass
+Variant 5 applies one mutation per seed, so each failure points to the seed's
+selected operation. `pnpm run fuzz7` runs the same corpus with two more
+deterministic AOT mutations after that first operation. Pass
 `--progress N` to report the scanned seed range every N seeds.
 
 This runner behavior differs from the composable profiles above: `aot` and
 `aot-format` always remove an AOT entry first, while `aot-general` uses the
-shared general mutation strategy. `fuzzOne5` disables generated format options;
+shared general mutation strategy. `fuzzOne5` and `fuzzOne7` disable generated format options;
 use `aot-format` to fuzz layout and format options with the AOT removal strategy.
 
 ## Patch-lite

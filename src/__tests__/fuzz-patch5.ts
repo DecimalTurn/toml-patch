@@ -336,7 +336,7 @@ export const aotMutationStrategy: MutationStrategy = ({ updated, context }) => {
   return runAotMutationStrategy(updated, context, seed => modes[seed % modes.length]);
 };
 
-export function fuzzOne5(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne5(seed: number, mutationCount = 1): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     generateSource: generateAotSource,

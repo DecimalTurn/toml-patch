@@ -43,7 +43,7 @@ const historicalFuzzSeeds3 = [
 ];
 
 test.each(historicalFuzzSeeds3)('historical fuzz3 seed %d passes the full harness', (seed) => {
-  const result = fuzzOne3(seed, 3);
+  const result = fuzzOne3(seed);
   expect(result.status, result.error).toBe('ok');
 });
 
@@ -1118,7 +1118,7 @@ test('regression for fuzz seed 460447 (table replaced by an array-of-tables drop
   `);
 });
 
-test('regression for fuzz5 seed 112 (removing nested AOT item before adding parent entry)', () => {
+test('regression for fuzz7 seed 112 (removing nested AOT item before adding parent entry)', () => {
   const src = dedent`
     [[root]]
     id = "first"
@@ -1165,7 +1165,7 @@ test('regression for fuzz5 seed 112 (removing nested AOT item before adding pare
   `);
 });
 
-test('regression for fuzz5 seed 112 with inline formatting', () => {
+test('regression for fuzz7 seed 112 with inline formatting', () => {
   const src = dedent`
     [[root]]
     id = "first"
@@ -4700,10 +4700,10 @@ test('distilled regression for fuzz seed 17339', () => {
   // expect(result).toEqual("g9suq18.pxa.f6xnljk = ' RO|*sL|<0Cue-QeSXY6M0*i~qTG'\neo3l4.o.vlu69 = -928814\ntj0f8b43c = \"C1IkIr 31dg!&o=L@Jg)$zg`[E0|E7`|7*o w|\"\ngiut = false\n# D&Y+Jj6$02P/v$Y,bIc%U}p6%Gf*4T.mOlnk`_S7\n\"\".xjqvmdb.a9ftleq82 = \"Kc:7xPLEt#<p@SVCd}ryS,F)dq=\"\nyt9v = 2039-04-17T15:13:24.036340Z\n# eB&[/o=`K1bV9Pj`o3BwUiW\n[\"\".e_h]\nk39 = {\nk12 = \"2\"\n}\nk67 = [ 3589.00 ] [\")\".\"?bc`;?9?\".xfogq3ww6u]\nsn4 = 2065-12-18\nr6jlue-9z4.u569tm.tv4k = [55173.56153, 84031.85882, \"4> !KyoWHg mKs\", \"oT0G$kn))`b@Y_D0\", true, 0x9, \"TTPUag%![)8Nii&]5@Je7I7:Ik;zZ-\", 0b0, true, 2037-10-01T15:44:16.086721Z]\np1o9yoz.\"fD9UR=W\" = 2047-07-24T00:43:15\n\n[r_t5mzwo.w.q06]\n\n[\"qD:+V/\".lo4hhl30q.k35i]\negsxgd.\"j$,=(Uqh\" = 782733\nnprc7jz = -96331.19755\n\"\".vdmppsz-e = 0o47136317\nf5.ehxng66 = 658041\n# -h1oKHXA8,&7;S:A[>zv|iDL3L_<VRP-4O4z\ngpru72iky.\"9y@_7:AD:\" = false\n\n[e]\nqyk.cvz = 493247\ntu.yspdb1 = \".0C+dkrcH@9cs nP)(GYa`Ccn%_0diX^~gLo*\"\n# PJH$GY+u}EkaSa<^1AdXR?}ZpFb>\nd = true\njrcsv.w-xh1fu5j = 24159.9024\n# *xH-PR\nyic = \":Ip#FD\"\n\"\" = 393480\n\"XrD#}-rqK\" = '''\nju\n*M9'''\n\"792/)U0,\".kwnp_vdhn = 'JM6)]r.ao'\nt0tfh5xih = '''\n1X2gB\nQt`\n\n^O<g\nIPjU\n|\nD/T(7J\n\nB:S{n?3'''\n# s 5=lVd]APf[I+^\n\n[wvdgw-.\"2OP/M`l@1\"]\nyaf.m = 971322\n# ]kvnop5GL{@YR*_`u*q?4ko&t[PQ5JXA/$\nfzv7y.\"eza>Kpk\" = [422282, true, nan, false, 'zD3B{![.lv&Fcs(|O3WC', 37_578.97025, \"N=]/sHL%PZxFZ%Gm*M;j\", 'Y[a#/j^F)bWwH0tA!b|i;8y]rIN>%>F0A_^rr4|>W>am4*', 604518]\nd1h28gbyzp.f.uowaw = 00:53:22.19\niLVWr_h17 = \"3q$dp_;V2!R}t=?@2wmD(OnH{,\"\n# PiaTw+{14D g69kIp9hkuN_hqw\n[dqj_cxo.\"ar;n2.LtHb\"]\nt-tdfew.lr3unvsx.betw6o = '0v9k:rw{(0)(j{z!sV]n^ &|l0<Ck>4iQJo3?qF;P$bLpl#5)'\n# ;budX-M\n\"MU6E[-iY\".w-sot1f.c5qwc9ny = 'l]8S2p2?.wVm)}c9y(H@,[aD=cuH2:r92NgWv^1b2t$HI-NN'\nbjyyv.f = \"\"\"\nQ<sW294CG9A@;\"\"\"\nj1.o.c0um0 = \"C?6;bh!z`jLc@YrOy`my\"\nvcxzw.wf9tg7.dx = 'VjS|Gu:mx1'\n\"+!\".\"{p<8>ed\".a = \"#PHWOey_&d MJ54TTw/(kqja]%`+fg;uyrD\"\nc3gs8.mvblbhg = false\n\"!W$-\".k4 = '#6TXz'\nny5onhkg29.yr.v_5tcq2bto = \"J`<=QY@]|i7bf&<#G~|o;*n/fW_U/v{I_DptK|Tm~BMkxnwNA\"\n# e9 pEg:3Yl~4`1^%,T)?7]89-i+3yS|cn,=\n\n[vxmsd7u.j0v.rg96-tbxaz]\n\"S{+%z\" = \"\"\"\nOA\ny1qKr%_Qx,;[.v\"\"\"\nvcfq_f9m9.\"Vdh@1b~XOh\" = 0x4f8bb\no.ffbp.vt177 = [\n    817426,\n    'fp`Qt8#@G:{9^b3lps|Kd,a$89+!EYsC[wAo9<(#&TY q8',\n    343755,\n    'L/lvdK-uq<rVMQWD{=4Qoy%8;rAxqQ!z$`',\n    \"\"\"\n$(^-\"\"\",\n    250887,\n    2013-07-23,\n    false,\n    \"t<WWtA\",\n    -819_532,\n]\n# e}>.u\n# =,0s@z*V@>g$y[L]9>dAjAn0mRiV{\n# 4}b.sJgxM3XQt.sMXwQ{G/3.d.Y\n\"u`7oSX/\".ie1.p0j7p = 550303\n\"t;}\" = 28322.58702\n3.j = 71026.4942\nhyx2tvv_u = 466407\nhj.\"W(l\".\"l(5c<?I\" = \"kp~|V?^(:;VN#F8p|$(*&)E&?)F6{}r#n_]q_~AlW>]_WW|\"\ndco.d4f84jq1k = 90_668.033775\nnhwnc6s-5r.jcpq4a9s1 = true\n\n[uuh7]\nuc-pw.wo4fo36-6l = 0x2a09182e\n\"b!`Uvu-6I}\".T.q9_2cq = \"7O;0sokx\"\n0.y2mhhcrk9- = 05:36:40\n\n[dm2wzqxtp9.rh3y.gl47l-4]\nq4y2n6p.\"K+:/^(\".uylg-mnej = \"Ca%L6p(tp~$Uk,+/~y@o`}<ZA& ?_M.BC9&)[urnEmzNYr5\"\n4.pm7k_zt3j.\"=H]aGZ\" = 783e-30\n# vIJenp%\ntsf.\"/_bg]#\".\"fsR1X*\" = 977545\n\"|_To+9loQ\".imh2x4zt1q.rjauqvm- = 0b10001001\nl.v6 = 0b10011110\nw9sxpe.o = 0o51\nw = \"\"\"\nHd\nD\nkxY<nKB,S1\nfS\"\"\"\ntjejny.r3p = false\ns.gy48-sxn = 502e-79\nr1nese = -92e+51\nu43_8yea7f.fmxldjro = 624_078\nz3azy = -148_356\n# }woSP&O0+{bG7:e1]{-G~bxj[b31sZjfy\n\n");
 });
 
-// Known failures from a sweep of seeds 0–3499 (three mutations) across the
-// structure-first AOT harness (fuzz5) and the `aot`, `aot-format` and
+// Known failures from a sweep of seeds 0–3499 across fuzz7 (the structure-first
+// AOT harness with three mutations) and the `aot`, `aot-format` and
 // `aot-general` profiles. Each test is a readable reduction of one root cause;
-// `fuzz5.test.ts` replays the original seeds for each group.
+// `fuzz7.test.ts` and `fuzz-profiles.test.ts` replay the original seeds.
 // They assert only that the patch round-trips: once a fix lands, replace the
 // `.fails` and pin the exact output.
 describe('known failures from the array-of-tables fuzz sweep', () => {
@@ -4763,7 +4763,7 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
   // patch() throws "Node not found at lines.3": the removal and the insertion
   // are applied against indexes that the other one has already shifted.
   // Reduced from aot seed 2909 (also aot-format seed 2909, aot and aot-format
-  // seeds 583, 1310, 1367, 1685, 1825 and 2630, and fuzz5 seeds 2630 and 2881).
+  // seeds 583, 1310, 1367, 1685, 1825 and 2630, and fuzz7 seeds 2630 and 2881).
   test.fails('removing an array-of-tables entry and inserting one at the front', () => {
     const src = dedent`
       [[lines]]
@@ -4782,7 +4782,7 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // Reduced from fuzz5 seed 1145.
+  // Reduced from fuzz7 seed 1145.
   test.fails('inserting an array-of-tables entry at the front and then removing a later one', () => {
     const src = dedent`
       [[lines]]
@@ -4824,7 +4824,7 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
 
   // patch() throws `Incompatible child type "String"`. Each edit alone, or the
   // string append with only one of the parent edits, round-trips.
-  // Reduced from fuzz5 seed 1894.
+  // Reduced from fuzz7 seed 1894.
   test.fails('appending a string to a nested array of tables while removing and inserting parent entries', () => {
     const src = dedent`
       [[orders]]

@@ -2,11 +2,15 @@
  * Inspect a specific fuzz seed: generates the TOML, shows the format,
  * mutations, and the patched output.  Companion to fuzz-patch.ts.
  *
- * Usage: npx tsx src/__tests__/inspect-fuzz-seed.ts <seed> [--mutations M]
+ * Usage: npx tsx src/__tests__/inspect-fuzz-seed.ts <seed> [--variant 5|7 | --profile P] [--mutations M]
+ *
+ * With --variant or --profile, the seed runs with that variant's or profile's
+ * own mutation count unless --mutations overrides it.
  *
  * Examples:
  *   npx tsx src/__tests__/inspect-fuzz-seed.ts 176
  *   npx tsx src/__tests__/inspect-fuzz-seed.ts 464 --mutations 5
+ *   npx tsx src/__tests__/inspect-fuzz-seed.ts 1145 --variant 7
  *
  * To save the original TOML to a file:
  *   npx tsx src/__tests__/inspect-fuzz-seed.ts 176 > seed-176.toml
@@ -15,21 +19,24 @@ import { randomToml, SeededRandom } from './randomizer';
 import { parse, patch, TomlFormat } from '../';
 import { runProfile, type FuzzProfile } from './fuzz-profiles';
 import { fuzzOne5 } from './fuzz-patch5';
+import { fuzzOne7 } from './fuzz-patch7';
 
 const requestedProfile = process.argv.includes('--profile')
   ? process.argv[process.argv.indexOf('--profile') + 1]
   : undefined;
-const inspectVariant5 = !requestedProfile && process.argv.includes('--variant') &&
-  process.argv[process.argv.indexOf('--variant') + 1] === '5';
+const requestedVariant = !requestedProfile && process.argv.includes('--variant')
+  ? process.argv[process.argv.indexOf('--variant') + 1]
+  : undefined;
+const aotVariant = requestedVariant === '5' ? fuzzOne5 : requestedVariant === '7' ? fuzzOne7 : undefined;
 
-if (requestedProfile || inspectVariant5) {
+if (requestedProfile || aotVariant) {
   const profile = requestedProfile as FuzzProfile;
   const mutationIndex = process.argv.indexOf('--mutations');
-  const defaultMutationCount = inspectVariant5 ? 1 : 3;
-  const profileMutationCount = mutationIndex >= 0 ? Number(process.argv[mutationIndex + 1]) : defaultMutationCount;
+  // Without --mutations, the variant or profile uses its own mutation count.
+  const profileMutationCount = mutationIndex >= 0 ? Number(process.argv[mutationIndex + 1]) : undefined;
   const profileSeed = Number(process.argv[2] || '42');
-  const result = inspectVariant5
-    ? fuzzOne5(profileSeed, profileMutationCount)
+  const result = aotVariant
+    ? aotVariant(profileSeed, profileMutationCount)
     : runProfile(profileSeed, profile, profileMutationCount);
 
   console.log('=== SEED', profileSeed, '===');

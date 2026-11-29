@@ -7,7 +7,7 @@
 import { createFormatGenerator, runFuzz, type PatchFuzzResult } from './fuzz-patch';
 
 // Fuzz harness variant with randomized indentation and multiline formats
-export function fuzzOne3(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne3(seed: number, mutationCount = 3): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     generateFormat: createFormatGenerator(true, true, false),

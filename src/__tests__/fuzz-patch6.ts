@@ -163,7 +163,7 @@ function mutateStructuralCases({
   return { updated, descriptions, plans };
 }
 
-export function fuzzOne6(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne6(seed: number, mutationCount = 1): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     generateSource: generateStructuralSource,
