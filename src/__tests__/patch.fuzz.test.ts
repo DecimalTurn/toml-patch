@@ -5395,7 +5395,7 @@ describe('regressions from fuzz7 sweep', () => {
   // is a plain table, so the insert and the removal are merged into one edit
   // and the move points at a route that doesn't exist.
   // Reduced from fuzz7 seed 212949.
-  test.fails('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry in front of others', () => {
+  test('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry in front of others', () => {
     const src = dedent`
       [[groups]]
 
