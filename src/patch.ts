@@ -329,7 +329,10 @@ export function patchCst(
   const changes = reorder(coalesceStructuralReplacements(
     existing_document,
     updated_js,
-    diff(existing_js, updated_js, [], { updateOrder: format.updateOrder, orderSource: updated })
+    expandTableArrayAdds(
+      diff(existing_js, updated_js, [], { updateOrder: format.updateOrder, orderSource: updated }),
+      updated_document
+    )
   ));
 
   if (changes.length === 0) {
@@ -444,6 +447,33 @@ function compactSparseArrays(value: any): any {
     }
   }
   return normalized;
+}
+
+/**
+ * Splits the Add of a whole array of tables into one Add per entry.
+ *
+ * In the updated document an array of tables has no node of its own, only
+ * its `[[items]]` entries, so the Add handler's lookup of `items` threw "Node
+ * not found" whenever a patch added a new array of tables (fuzz8 seed 102).
+ * The Add handler already places a new `[[items]]` entry after the array's
+ * earlier entries, or at the end of the document for the first one.
+ */
+function expandTableArrayAdds(changes: Change[], updated: Document): Change[] {
+  if (!changes.some(change => isAdd(change))) return changes;
+  const expanded: Change[] = [];
+  for (const change of changes) {
+    const firstEntry = isAdd(change) && !tryFindByPath(updated, change.path)
+      ? tryFindByPath(updated, change.path.concat(0))
+      : undefined;
+    if (!firstEntry || !isTableArray(firstEntry)) {
+      expanded.push(change);
+      continue;
+    }
+    for (let index = 0; tryFindByPath(updated, change.path.concat(index)); index++) {
+      expanded.push({ ...change, path: change.path.concat(index) });
+    }
+  }
+  return expanded;
 }
 
 function reorder(changes: Change[]): Change[] {
