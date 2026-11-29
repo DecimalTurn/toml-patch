@@ -4788,6 +4788,48 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
+  // Complement: the later entry has its own explicit `[servers.ports]`. The
+  // replacement must join that section, not the earlier entry's
+  // `[[servers.ports]]` with the same key.
+  test('replacing a sub-table of an explicit table in a later entry with a scalar, when an earlier entry has an array of tables under the same key', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[1].ports.config = 'strict';
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+      config = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
   // Same shape. The diff pairs the entries by position: it edits `servers[0]`
   // in place, turning its `[[servers.ports]]` into an empty table, and removes
   // `servers[1]`. Replacing the nested array of tables with `{}` dropped
@@ -4818,6 +4860,44 @@ describe('known failures from fuzz7 sweep', () => {
       name = "beta"
 
       [servers.ports]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement: the later entry has its own explicit `[servers.ports]`. The
+  // diff again edits `servers[0]` in place, turning `[[servers.ports]]` into
+  // `{ number = 8080 }`, and that path flattens the table into a dotted
+  // `ports.number = 8080` row. The output round-trips but loses the
+  // `[servers.ports]` section that applying the edits one at a time keeps.
+  test('deleting a sub-table of an explicit table in a later entry and removing the earlier entry keeps the section', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    delete obj.servers[1].ports.config;
+    obj.servers.splice(0, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
     `);
     expect(parse(result)).toEqual(obj);
   });
