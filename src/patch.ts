@@ -578,6 +578,16 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     const parentPath = change.path.slice(0, -1);
     if (parentPath.length === 0) continue; // never coalesce at the document root itself
 
+    // An array of tables has no node of its own either, but its entries are
+    // indexed, not keyed: removing and inserting entries is an ordinary list
+    // edit, and merging it into one Edit left any Move on the same array
+    // pointing at indexes the dropped Add would have shifted ("Node not
+    // found", aot-seed 2909).
+    if (typeof last(change.path) === 'number') {
+      const firstEntry = tryFindByPath(original, parentPath.concat(0));
+      if (firstEntry && isTableArray(firstEntry)) continue;
+    }
+
     const key = JSON.stringify(parentPath);
     let group = groups.get(key);
     if (!group) {

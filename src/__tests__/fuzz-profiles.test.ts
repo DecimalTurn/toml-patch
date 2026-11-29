@@ -3,6 +3,16 @@ import { runProfile, type FuzzProfile } from './fuzz-profiles';
 // Seeds a past sweep failed on and a fix repaired. Kept so a regression on one
 // is easy to spot.
 const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
+  // Removing and inserting entries in one array of tables merged them into a
+  // single edit of the whole array: patch() threw "Node not found".
+  aot: [583, 1310, 1367, 1685, 1825, 2630, 2909],
+  'aot-format': [
+    583, 1310, 1367, 1685, 1825, 2630, 2909,
+    // The same merge with inlineTableStart 2 defined a key twice, and with
+    // inlineTableStart 0 dropped the intermediate key of a nested array of
+    // tables.
+    1204, 2053, 2124
+  ],
   // A table defined only by a sub-table header in a later array-of-tables entry
   // was replaced by a scalar inside an earlier entry's section with the same key.
   'aot-general': [
@@ -30,16 +40,8 @@ for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzPro
 // remove the seed from this list.
 const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[]>> }[] = [
   {
-    cause: 'removing and inserting entries in one array of tables throws "Node not found"',
-    seeds: {
-      aot: [583, 1310, 1367, 1685, 1825, 2630, 2909],
-      'aot-format': [583, 1310, 1367, 1685, 1825, 2630, 2909],
-      'aot-general': [887]
-    }
-  },
-  {
-    cause: 'removing and inserting entries that own sub-tables duplicates a key (inlineTableStart 2)',
-    seeds: { 'aot-format': [1204, 2053] }
+    cause: 'removing an array-of-tables entry and inserting a scalar at the front',
+    seeds: { 'aot-general': [887] }
   },
   {
     cause: 'removing nested and parent entries writes a dotted key before an array-of-tables header (inlineTableStart 2)',
@@ -49,10 +51,6 @@ const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[
     cause: 'removing the entry that owns a sub-table, then inserting around it',
     seeds: { aot: [1399], 'aot-format': [1399] }
   },
-  {
-    cause: 'inline rewrite of a nested array of tables drops its intermediate key (inlineTableStart 0)',
-    seeds: { 'aot-format': [2124] }
-  }
 ];
 
 describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {

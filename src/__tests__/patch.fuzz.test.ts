@@ -4904,9 +4904,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // patch() throws "Node not found at lines.3": the removal and the insertion
-  // are applied against indexes that the other one has already shifted.
-  // Reduced from aot seed 2909 (also aot-format seed 2909, aot and aot-format
+  // patch() used to throw "Node not found at lines.3": the insertion and the
+  // removal were merged into a single edit of the whole array, leaving a move
+  // of the remaining entries pointing at indexes the insertion would have
+  // shifted. Reduced from aot seed 2909 (also aot-format seed 2909, aot and aot-format
   // seeds 583, 1310, 1367, 1685, 1825 and 2630, and fuzz7 seeds 2630 and 2881).
   test('removing an array-of-tables entry and inserting one at the front', () => {
     const src = dedent`
@@ -4935,7 +4936,7 @@ describe('known failures from fuzz7 sweep', () => {
   });
 
   // Reduced from fuzz7 seed 1145.
-  test.fails('inserting an array-of-tables entry at the front and then removing a later one', () => {
+  test('inserting an array-of-tables entry at the front and then removing a later one', () => {
     const src = dedent`
       [[lines]]
 
@@ -4985,10 +4986,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // patch() throws `Incompatible child type "String"`. Each edit alone, or the
-  // string append with only one of the parent edits, round-trips.
-  // Reduced from fuzz7 seed 1894.
-  test.fails('appending a string to a nested array of tables while removing and inserting parent entries', () => {
+  // patch() used to throw `Incompatible child type "String"`, while each edit
+  // alone, or the string append with only one of the parent edits,
+  // round-tripped. Reduced from fuzz7 seed 1894.
+  test('appending a string to a nested array of tables while removing and inserting parent entries', () => {
     const src = dedent`
       [[orders]]
 
@@ -5020,10 +5021,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The output keeps the `[routes.args]` of the removed entry's neighbour and
-  // merges the other entry's `value` into it: `value` is defined twice.
-  // Reduced from aot-format seed 1204.
-  test.fails('removing the first entry and appending one, when entries own sub-tables (inlineTableStart 2)', () => {
+  // The output used to keep the `[routes.args]` of the removed entry's
+  // neighbour and merge the other entry's `value` into it, defining `value`
+  // twice. Reduced from aot-format seed 1204.
+  test('removing the first entry and appending one, when entries own sub-tables (inlineTableStart 2)', () => {
     const src = dedent`
       [[routes]]
 
@@ -5061,7 +5062,7 @@ describe('known failures from fuzz7 sweep', () => {
   });
 
   // Reduced from aot-format seed 2053.
-  test.fails('removing the last entry and inserting one in the middle, when entries own sub-tables (inlineTableStart 2)', () => {
+  test('removing the last entry and inserting one in the middle, when entries own sub-tables (inlineTableStart 2)', () => {
     const src = dedent`
       [[routes]]
 
@@ -5172,10 +5173,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The rewritten array is emitted as `items = [...]` directly under
+  // The rewritten array used to be emitted as `items = [...]` directly under
   // `[[catalog]]`, dropping the `section` segment of its key.
   // Reduced from aot-format seed 2124.
-  test.fails('rewriting a nested array of tables as an inline array keeps its intermediate key (inlineTableStart 0)', () => {
+  test('rewriting a nested array of tables as an inline array keeps its intermediate key (inlineTableStart 0)', () => {
     const src = dedent`
       [[catalog]]
 
