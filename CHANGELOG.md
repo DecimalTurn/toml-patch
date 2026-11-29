@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patching: removing an `[[array]]` entry that owns a sub-table while inserting entries before it no longer writes an inserted entry twice, loses another, or leaves the removed entry's `[lines.discount]` sub-table behind. ([#345])
 - Patching: removing an `[[array]]` entry while changing the keys of an entry in an `[[array]]` nested in a later entry now applies those changes. The old keys were kept and the new ones dropped. ([#345])
 - Patching: adding a scalar to an `[[array]]` along with other entries no longer writes the scalar twice in the resulting inline array. ([#345])
+- Patching: an object added to an `[[array]]` entry now follows `inlineTableStart` like one added to a `[table]`, written as a `[servers.limits]` section inside that entry when the option asks for one, instead of always inline. ([#345])
 
 ## [3.3.4] - 2026-11-27
 

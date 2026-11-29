@@ -2125,6 +2125,9 @@ function applyChanges(
           }
         }
         
+        const addedEntryKey = isKeyValue(child)
+          ? child
+          : isInlineItem(child) && isKeyValue(child.item) ? child.item : undefined;
         // Check if we should convert nested inline tables to multiline tables
         if (format.inlineTableStart !== undefined && format.inlineTableStart > 0 && isDocument(parent) && isTable(child)) {
           const additionalTables = convertNestedInlineTablesToMultiline(child, original, format);
@@ -2136,6 +2139,15 @@ function applyChanges(
           for (const table of additionalTables) {
             insert(original, original, table, undefined);
           }
+        } else if (isTableArray(parent) && addedEntryKey
+            && addedTableBecomesSection(addedEntryKey, parent, change.path, format)) {
+          // An object added to an array-of-tables entry follows
+          // inlineTableStart like one added to a `[table]`: under 2,
+          // `servers[0].limits = { cpu = { … } }` is at depth 1 and becomes
+          // `[servers.limits]`, placed inside the entry.
+          convertInlineTableToSeparateSection(
+            addedEntryKey, parent, original, format, nestedSectionInsertIndex(original, parent)
+          );
         } else {
           // Root-level key-values belong to TOML's implicit root table, which
           // spans from the start of the document up to (but not including) the
@@ -5213,10 +5225,10 @@ function replaceEmptiedTableArrays(doc: Document, emptiedKeys: Map<string, Path>
  * @param format - The formatting options
  * @returns Array of additional tables that should be added to the document
  */
-function convertNestedInlineTablesToMultiline(table: Table, original: Document, format: TomlFormat): Table[] {
+function convertNestedInlineTablesToMultiline(table: Table | TableArray, original: Document, format: TomlFormat): Table[] {
   const additionalTables: Table[] = [];
-  
-  const processTableForNestedInlines = (currentTable: Table, tablesToAdd: Table[]) => {
+
+  const processTableForNestedInlines = (currentTable: Table | TableArray, tablesToAdd: Table[]) => {
     for (let i = currentTable.items.length - 1; i >= 0; i--) {
       const item = currentTable.items[i];
       if (isKeyValue(item) && isInlineTable(item.value)) {
@@ -5262,16 +5274,23 @@ function convertNestedInlineTablesToMultiline(table: Table, original: Document, 
  * properties from the inline table to the separate table section.
  * 
  * @param child - The KeyValue node with an InlineTable as its value
- * @param parent - The parent table where the KeyValue would be added
+ * @param parent - The parent table or array-of-tables entry where the KeyValue would be added
  * @param original - The original document for inserting new items
  * @param format - The formatting options
+ * @param index - Where to insert the new sections in the document; at its end when omitted
  */
-function convertInlineTableToSeparateSection(child: KeyValue, parent: Table, original: Document, format: TomlFormat): void {
+function convertInlineTableToSeparateSection(
+  child: KeyValue,
+  parent: Table | TableArray,
+  original: Document,
+  format: TomlFormat,
+  index?: number
+): void {
   // Convert the inline table to a separate table section
   const baseTableKey = parent.key.item.value; // Get the parent table's key path
   const nestedTableKey = [...baseTableKey, ...child.key.value]; // Combine with the new key
   const separateTable = generateTable(nestedTableKey, format.escapeSequenceUpperCase);
-  
+
   // We know child.value is an InlineTable from the calling context
   if (isInlineTable(child.value)) {
     // Move all items from the inline table to the separate table
@@ -5281,18 +5300,54 @@ function convertInlineTableToSeparateSection(child: KeyValue, parent: Table, ori
       }
     }
   }
-  
+
   // Add the separate table to the document
-  insert(original, original, separateTable, undefined);
-  
+  let nextIndex = index;
+  insert(original, original, separateTable, nextIndex);
+  if (nextIndex !== undefined) nextIndex++;
+
   // Update the parent table's end position since we're not adding the inline table to it
   postInlineItemRemovalAdjustment(parent);
-  
+
   // Also handle any nested inline tables within the new table
   const additionalTables = convertNestedInlineTablesToMultiline(separateTable, original, format);
   for (const table of additionalTables) {
-    insert(original, original, table, undefined);
+    insert(original, original, table, nextIndex);
+    if (nextIndex !== undefined) nextIndex++;
   }
+}
+
+/**
+ * Where a new section nested under `parent` goes when `parent` is in an
+ * array-of-tables entry: right after `parent` and the sections already
+ * nested under it, so the new header stays inside that entry instead of
+ * landing at the end of the document, possibly under a later entry.
+ */
+function nestedSectionInsertIndex(document: Document, parent: Table | TableArray): number {
+  const followers = isTableArray(parent)
+    ? findAotEntryScopeItems(document, parent)
+    : (document.items as Block[]).slice(document.items.indexOf(parent) + 1);
+  return ownedSectionsEndIndex(document, parent, followers);
+}
+
+/**
+ * Whether an inline table added as `child` under `parent` should be written
+ * as its own `[section]` instead: `inlineTableStart` puts its depth, counted
+ * from the document root, above the inline threshold. Only when the
+ * section's key is exactly the change path's keys, so a key whose missing
+ * intermediate segments are restored later never gets a wrong header.
+ */
+function addedTableBecomesSection(
+  child: KeyValue,
+  parent: Table | TableArray,
+  changePath: Path,
+  format: TomlFormat
+): boolean {
+  if (format.inlineTableStart === undefined || format.inlineTableStart === 0) return false;
+  if (!isInlineTable(child.value)) return false;
+  const nestedTableKey = [...parent.key.item.value, ...child.key.value];
+  if (!arraysEqual(nestedTableKey, changePath.filter(segment => typeof segment === 'string'))) return false;
+  return calculateTableDepth(nestedTableKey) < format.inlineTableStart;
 }
 
 /**
