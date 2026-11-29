@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patching: replacing a table that a later `[[array]]` entry defines only through a sub-table header (`[servers.ports.config]`) with a scalar now writes the value in that entry, instead of in an earlier entry's `[[servers.ports]]` or `[servers.ports]` section.
 - Patching: replacing an array of tables nested in an `[[array]]` entry (`[[servers.ports]]`) with a table now keeps it as a `[servers.ports]` section in that entry. An empty table no longer drops the key, and a table with values is no longer rewritten as dotted keys (`ports.number = 8080`).
 - Patching: removing and inserting entries in the same `[[array]]` no longer throws "Node not found". It also no longer defines a key twice in entries that own sub-tables, or drops the intermediate key of a nested `[[catalog.section.items]]`.
+- Patching: removing an `[[array]]` entry and inserting a scalar into the same array, which rewrites it as an inline array, no longer throws "Node not found".
 
 ## [3.3.4] - 2026-11-27
 

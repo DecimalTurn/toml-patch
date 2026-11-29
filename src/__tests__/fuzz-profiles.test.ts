@@ -22,7 +22,10 @@ const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
     3399,
     // Replacing a nested array of tables inside an entry with an empty table
     // dropped the key.
-    2402
+    2402,
+    // Removing an entry and inserting a scalar, which turns the array of
+    // tables into an inline array, threw "Node not found".
+    887
   ]
 };
 
@@ -39,10 +42,6 @@ for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzPro
 // of patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
 // remove the seed from this list.
 const knownFailures: { cause: string; seeds: Partial<Record<FuzzProfile, number[]>> }[] = [
-  {
-    cause: 'removing an array-of-tables entry and inserting a scalar at the front',
-    seeds: { 'aot-general': [887] }
-  },
   {
     cause: 'removing nested and parent entries writes a dotted key before an array-of-tables header (inlineTableStart 2)',
     seeds: { 'aot-format': [914, 2363] }

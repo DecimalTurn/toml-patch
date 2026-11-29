@@ -4962,7 +4962,10 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // Reduced from aot-general seed 887.
+  // The scalar turns the array of tables into an inline array, which is
+  // rebuilt as a whole. patch() used to throw "Node not found at lines.4": a
+  // move of the old entries was still applied, with indexes that counted the
+  // inserted scalar. Reduced from aot-general seed 887.
   test('removing an array-of-tables entry and inserting a scalar at the front', () => {
     const src = dedent`
       [[lines]]

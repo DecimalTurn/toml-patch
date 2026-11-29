@@ -694,7 +694,14 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     );
     if (elementChanges.length < 2) continue;
 
-    for (const change of elementChanges) {
+    // The Edit rebuilds the whole array from its updated value, so a Move of
+    // its entries is already covered. Left behind, it ran against the old
+    // entries with indexes that counted the merged Add ("Node not found",
+    // aot-general seed 887).
+    const entryMoves = changes.filter(c =>
+      !consumed.has(c) && isMove(c) && c.key === undefined && arraysEqual(c.path, prefix)
+    );
+    for (const change of [...elementChanges, ...entryMoves]) {
       consumed.add(change);
     }
     coalescedEdits.push({ type: ChangeType.Edit, path: prefix });
