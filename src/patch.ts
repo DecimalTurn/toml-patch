@@ -4641,9 +4641,10 @@ function handleStructuralEdit(
         }
       };
 
-      // Key of the last `[[section]]` rendered from the tail: a `[table]`
-      // rendered after it with a longer key belongs to that new entry.
-      let renderedTableArrayKey: string[] | undefined;
+      // The last section inserted from the tail, `[[route]]` or `[ports]`,
+      // with the key prefix and spacing it was inserted with: a `[table]`
+      // rendered after it with a longer key is one of its sub-tables.
+      let renderedSection: { key: string[]; parentKey: string[]; leadingLines: number } | undefined;
 
       for (const item of tailCst) {
         if (isKeyValue(item)) {
@@ -4651,17 +4652,18 @@ function handleStructuralEdit(
           continue;
         }
 
-        // A sub-table of a `[[section]]` rendered from the tail
-        // (`[[route]]` then `[route.args]` under inlineTableStart 2) goes
-        // right after it, re-keyed the same way. Flattening it into the
-        // entry instead wrote `route.args.value = 1` above the
-        // `[[groups.route]]` header, which redefines `route` (fuzz seed
-        // 2363).
-        if (isTable(item) && renderedTableArrayKey
-            && keyStartsWith((item as Table).key.item.value, renderedTableArrayKey)) {
+        // A sub-table of a section inserted from the tail (`[[route]]` then
+        // `[route.args]` under inlineTableStart 2, or `[ports]` then
+        // `[ports.config]`) goes right after it, re-keyed the same way.
+        // Flattening it into the entry instead wrote a dotted
+        // `route.args.value = 1` or `ports.config.mode = "strict"` above the
+        // section's header, which redefines the key (fuzz seed 2363, and a
+        // review of the 2402 fix).
+        if (isTable(item) && renderedSection
+            && keyStartsWith((item as Table).key.item.value, renderedSection.key)) {
           insertReplacementTableArray(
-            original, item as Table, fullChangedKey.slice(0, -1), sectionInsertIndex++, format,
-            commentEligibleNodes, sectionLeadingLines
+            original, item as Table, renderedSection.parentKey, sectionInsertIndex++, format,
+            commentEligibleNodes, renderedSection.leadingLines
           );
           continue;
         }
@@ -4701,6 +4703,7 @@ function handleStructuralEdit(
           //   `ports.number = 8080` row.
           const replacesSection = removedIndex >= 0 && arraysEqual(tableKey, changedKey);
           if (replacesSection || !((item as Table).items as TreeNode[]).some(isKeyValue)) {
+            renderedSection = { key: tableKey, parentKey: entryKey, leadingLines: 2 };
             insertReplacementTableArray(
               original, item as Table, entryKey, sectionInsertIndex++, format, commentEligibleNodes, 2
             );
@@ -4714,7 +4717,11 @@ function handleStructuralEdit(
         }
 
         if (isTableArray(item)) {
-          renderedTableArrayKey = item.key.item.value;
+          renderedSection = {
+            key: item.key.item.value,
+            parentKey: fullChangedKey.slice(0, -1),
+            leadingLines: sectionLeadingLines
+          };
           insertReplacementTableArray(
             original, item, fullChangedKey.slice(0, -1), sectionInsertIndex++, format, commentEligibleNodes,
             sectionLeadingLines

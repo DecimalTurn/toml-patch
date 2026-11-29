@@ -4904,6 +4904,67 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
+  // With inlineTableStart 2, the replacement for `ports` is written as
+  // `[ports]` plus a `[ports.config]` sub-table. Once `[servers.ports]` was
+  // kept as a section, the sub-table was still flattened into a dotted
+  // `ports.config.mode = "strict"` above it, which defines `ports` before its
+  // header. Found in review of the fix for aot-general seed 2402.
+  test('replacing a nested array of tables in an entry with a table that has a sub-table (inlineTableStart 2)', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[0].ports = { number: 8080, config: { mode: 'strict' } };
+
+    const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The same with two levels of sub-tables (inlineTableStart 3).
+  test('replacing a nested array of tables in an entry with a table that has nested sub-tables (inlineTableStart 3)', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[0].ports = { number: 8080, config: { mode: 'strict', limits: { max: 5 } } };
+
+    const result = patch(src, obj, { inlineTableStart: 3 });
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+
+      [servers.ports.config.limits]
+      max = 5
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
   // patch() used to throw "Node not found at lines.3": the insertion and the
   // removal were merged into a single edit of the whole array, leaving a move
   // of the remaining entries pointing at indexes the insertion would have
