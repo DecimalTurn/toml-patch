@@ -382,7 +382,7 @@ name = "test"
 
     // patch() writes `ports = { number = 8080, config = { mode = "strict" } }`
     // in the new entry.
-    test.fails('appending an entry with nested objects writes a section for depth 1 with inlineTableStart = 2', () => {
+    test('appending an entry with nested objects writes a section for depth 1 with inlineTableStart = 2', () => {
       const existing = dedent`
         [[servers]]
         name = "alpha"
