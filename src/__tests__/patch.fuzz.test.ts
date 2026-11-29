@@ -4908,7 +4908,7 @@ describe('known failures from fuzz7 sweep', () => {
   // are applied against indexes that the other one has already shifted.
   // Reduced from aot seed 2909 (also aot-format seed 2909, aot and aot-format
   // seeds 583, 1310, 1367, 1685, 1825 and 2630, and fuzz7 seeds 2630 and 2881).
-  test.fails('removing an array-of-tables entry and inserting one at the front', () => {
+  test('removing an array-of-tables entry and inserting one at the front', () => {
     const src = dedent`
       [[lines]]
 
