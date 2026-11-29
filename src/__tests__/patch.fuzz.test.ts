@@ -5511,7 +5511,7 @@ describe('regressions from fuzz8 sweep', () => {
   // `items` up in the updated document, where an array of tables has no node
   // of its own, only its `[[items]]` entries. Fails on 3.3.2 too.
   // Reduced from fuzz8 seed 102 (and most failures of seeds 0–999).
-  test.fails('adding an array of tables at the root', () => {
+  test('adding an array of tables at the root', () => {
     const src = dedent`
       name = "alpha"
 
