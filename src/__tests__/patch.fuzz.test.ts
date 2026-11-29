@@ -4791,7 +4791,7 @@ describe('known failures from fuzz7 sweep', () => {
   // Same shape: after the edits `servers[0].ports` must stay an empty table,
   // but the output drops it.
   // Reduced from aot-general seed 2402.
-  test.fails('emptying a header-only table in a later entry and removing the earlier entry', () => {
+  test('emptying a header-only table in a later entry and removing the earlier entry', () => {
     const src = dedent`
       [[servers]]
       name = "alpha"
