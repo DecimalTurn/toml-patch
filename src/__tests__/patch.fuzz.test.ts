@@ -4711,7 +4711,7 @@ test('distilled regression for fuzz seed 17339', () => {
 // since each edit alone patches correctly (the header-only table case follows
 // the output written when no earlier entry shadows the key). Once a fix lands,
 // drop the `.fails`.
-describe('known failures from fuzz7 sweep', () => {
+describe('regressions from fuzz7 sweep', () => {
   // `servers[1].ports` exists only through its `[servers.ports.config]` header,
   // while `servers[0].ports` is an array of tables. Dropping the header and
   // writing `config` resolves `servers.ports` by key and lands in the first

@@ -21,7 +21,7 @@ test('fuzz7 seed 112 round-trips three varied AOT mutations', () => {
 
 // Seeds that failed in a sweep of seeds 0–3499, beyond the range this suite
 // scans, and that a fix repaired. Kept so a regression on one is easy to spot.
-// Each has a readable reduction in the "known failures from fuzz7 sweep" block
+// Each has a readable reduction in the "regressions from fuzz7 sweep" block
 // of patch.fuzz.test.ts.
 const historicalSeeds = [
   // Removing and inserting entries in one array of tables merged them into a
