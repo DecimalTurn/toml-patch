@@ -1701,7 +1701,19 @@ function applyChanges(
     return result;
   };
 
+  // Arrays of tables rewritten as a whole inline array from their updated
+  // value. Later changes inside one are already part of that value: applying
+  // them again appended a scalar twice (fuzz7 seed 68378).
+  const rebuiltArrayPaths: Change['path'][] = [];
+
   changes.forEach(change => {
+    if (rebuiltArrayPaths.some(arrayPath =>
+      (change.path.length > arrayPath.length || isMove(change))
+        && arraysEqual(change.path.slice(0, arrayPath.length), arrayPath)
+    )) {
+      return;
+    }
+
     if (isAdd(change)) {
 
       let child = findByPath(updated, change.path);
@@ -1763,6 +1775,7 @@ function applyChanges(
             }
             insert(original, destination, replacementRow, insertionIndex);
             commentEligibleNodes.add(replacementRow);
+            rebuiltArrayPaths.push(parent_path);
             return;
           }
         }

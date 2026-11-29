@@ -19,7 +19,7 @@ test('fuzz7 seed 112 round-trips three varied AOT mutations', () => {
   expect(result.status, result.error).toBe('ok');
 });
 
-// Seeds that failed in a sweep of seeds 0–3499, beyond the range this suite
+// Seeds that failed in a sweep of seeds 0–99,999, beyond the range this suite
 // scans, and that a fix repaired. Kept so a regression on one is easy to spot.
 // Each has a readable reduction in the "regressions from fuzz7 sweep" block
 // of patch.fuzz.test.ts.
@@ -34,28 +34,13 @@ const historicalSeeds = [
   16610, 52230, 79614, 93182,
   // Removing an entry shifted the index of a later entry whose nested array of
   // tables changed, and the shifted key changes were merged into a wrong edit.
-  99741
+  99741,
+  // A scalar added to a nested array of tables rebuilt it as an inline array
+  // from its updated value, and a later Add appended the scalar again.
+  68378
 ];
 
 test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
   const result = fuzzOne7(seed);
   expect(result.status, result.error).toBe('ok');
-});
-
-// Seeds that failed in a sweep of seeds 0–99,999. Each group names its readable
-// reduction in the "regressions from fuzz7 sweep" block of patch.fuzz.test.ts.
-// When a fix makes a seed pass, `test.fails` reports it: move the seed to
-// `historicalSeeds`.
-const knownFailures: { cause: string; seeds: number[] }[] = [
-  {
-    cause: 'appending a scalar to a nested array of tables in a later entry, then removing two entries',
-    seeds: [68378]
-  }
-];
-
-describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {
-  test.fails.each(seeds)('fuzz7 seed %d', (seed) => {
-    const result = fuzzOne7(seed);
-    expect(result.status, result.error).toBe('ok');
-  });
 });

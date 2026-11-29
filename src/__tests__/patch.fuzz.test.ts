@@ -5337,9 +5337,10 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The output writes "note" twice. The diff removes `groups[0]` first, so
-  // the changes to `groups[1].routes` target the old fourth entry, while
-  // the original `groups[1]` is the entry whose `routes` is a plain table.
+  // The output used to write "note" twice. The diff removes `groups[0]`
+  // first, so the changes to `groups[1].routes` target the old fourth entry.
+  // The first Add rebuilt `routes` as an inline array from its updated value,
+  // "note" included, and the next Add appended "note" again.
   // Reduced from fuzz7 seed 68378.
   test('appending a scalar to a nested array of tables in a later entry, then removing two entries', () => {
     const src = dedent`
