@@ -5185,7 +5185,7 @@ describe('known failures from fuzz7 sweep', () => {
   // The output writes the first inserted entry twice, loses the second one, and
   // leaves `[lines.discount]` behind although its entry was removed.
   // Reduced from aot seed 1399 (also aot-format seed 1399).
-  test.fails('removing the entry that owns a sub-table, then inserting entries at the front and the end', () => {
+  test('removing the entry that owns a sub-table, then inserting entries at the front and the end', () => {
     const src = dedent`
       [[lines]]
 
