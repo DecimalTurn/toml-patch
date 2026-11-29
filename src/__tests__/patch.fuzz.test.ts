@@ -4750,6 +4750,44 @@ describe('known failures from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
+  // The earlier entry's section is a plain table rather than an array of
+  // tables: the same key lookup merged `config` into `servers[0]`'s
+  // `[servers.ports]`.
+  test('replacing a header-only table in a later entry with a scalar, when an earlier entry has a table under the same key', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[1].ports.config = 'strict';
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      config = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
   // Same shape: after the edits `servers[0].ports` must stay an empty table,
   // but the output drops it.
   // Reduced from aot-general seed 2402.

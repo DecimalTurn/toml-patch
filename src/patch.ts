@@ -2827,7 +2827,14 @@ function applyChanges(
                 // `[parentKey]` header would duplicate it and fail the
                 // re-parse with "Table already defined".  Merge the fresh KV
                 // into the surviving section instead.
-                const survivingParent = (original.items as TreeNode[]).find(n =>
+                // Inside an array-of-tables entry, only that entry's sections
+                // count: an earlier entry's `[[servers.ports]]` or
+                // `[servers.ports]` shares the key but belongs to another
+                // entry, and merging there moves the value out of its own.
+                const parentCandidates = aotOwner && keyStartsWith(parentKey, aotOwner.key.item.value)
+                  ? findAotScopedDocumentItems(original, parentKey, aotOwner)
+                  : original.items as TreeNode[];
+                const survivingParent = parentCandidates.find(n =>
                   n !== existing
                   && (isTable(n) || isTableArray(n))
                   && arraysEqual((n as Table | TableArray).key.item.value, parentKey));

@@ -21,8 +21,8 @@ test('fuzz7 seed 112 round-trips three varied AOT mutations', () => {
 
 // Seeds that failed in a sweep of seeds 0–3499, beyond the range this suite
 // scans. Each group names its readable reduction in the "known failures from
-// the array-of-tables fuzz sweep" block of patch.fuzz.test.ts. When a fix makes
-// a seed pass, `test.fails` reports it: remove the seed from this list.
+// fuzz7 sweep" block of patch.fuzz.test.ts. When a fix makes a seed pass,
+// `test.fails` reports it: remove the seed from this list.
 const knownFailures: { cause: string; seeds: number[] }[] = [
   {
     cause: 'removing and inserting entries in one array of tables throws "Node not found"',
