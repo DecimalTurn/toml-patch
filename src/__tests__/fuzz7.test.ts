@@ -31,7 +31,10 @@ const historicalSeeds = [
   1145, 1894, 2630, 2881,
   // The same whole-array rebuild after a scalar is appended still applied the
   // move of a nested array of tables in one of its entries ("Node not found").
-  16610, 52230, 79614, 93182
+  16610, 52230, 79614, 93182,
+  // Removing an entry shifted the index of a later entry whose nested array of
+  // tables changed, and the shifted key changes were merged into a wrong edit.
+  99741
 ];
 
 test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
@@ -44,10 +47,6 @@ test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
 // When a fix makes a seed pass, `test.fails` reports it: move the seed to
 // `historicalSeeds`.
 const knownFailures: { cause: string; seeds: number[] }[] = [
-  {
-    cause: 'inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry',
-    seeds: [99741]
-  },
   {
     cause: 'appending a scalar to a nested array of tables in a later entry, then removing two entries',
     seeds: [68378]

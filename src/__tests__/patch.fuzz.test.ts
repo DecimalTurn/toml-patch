@@ -5284,9 +5284,9 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The round trip keeps `[groups.routes.args]` and loses `weight`. The diff
-  // removes `groups[0]` first, so `groups[1].routes[1]` is the old third
-  // entry's second route, but its key changes are merged into one edit
+  // The round trip used to keep `[groups.routes.args]` and lose `weight`. The
+  // diff removes `groups[0]` first, so `groups[1].routes[1]` is the old third
+  // entry's second route, but its key changes were merged into one edit
   // because the original `groups[1]` has no `routes[1]`.
   // Reduced from fuzz7 seed 99741.
   test('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry', () => {

@@ -588,15 +588,14 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
       if (firstEntry && isTableArray(firstEntry)) continue;
     }
 
-    // Likewise for keys of an array-of-tables entry: every entry has a
-    // `[[header]]` of its own, so an index missing from `original` only means
-    // an Add earlier in the same array shifted it. Merging such a Remove and
-    // Add into an Edit of the entry wrote the wrong values into the wrong
-    // entry (aot seed 1399).
-    if (typeof last(parentPath) === 'number') {
-      const firstEntry = tryFindByPath(original, parentPath.slice(0, -1).concat(0));
-      if (firstEntry && isTableArray(firstEntry)) continue;
-    }
+    // Likewise for keys of an array element: an inline table or a
+    // `[[header]]` entry always has a node of its own, so a parent missing
+    // from `original` only means an earlier Add or Remove shifted the index
+    // the path uses. Merging such a Remove and Add into an Edit of the element
+    // wrote the wrong values into the wrong entry (aot seed 1399), or dropped
+    // them when the shift came from removing an outer entry (fuzz7 seed
+    // 99741).
+    if (typeof last(parentPath) === 'number') continue;
 
     const key = JSON.stringify(parentPath);
     let group = groups.get(key);
