@@ -3,7 +3,7 @@ import { fuzzOne4 } from './fuzz-patch4';
 
 // Seeds the committed suite scans with the variant 4 harness. Extend the range
 // when widening coverage, and add any seed a wider sweep surfaces (run
-// `npx -y tsx scripts/fuzz-run4.ts --seed 0 --to N --mutations 3`).
+// `npx -y tsx scripts/fuzz-run4.ts --seed 0 --to N`).
 const SWEEP_SEED_COUNT = 250;
 
 const sweepSeeds = Array.from({ length: SWEEP_SEED_COUNT }, (_, index) => index);
@@ -19,11 +19,11 @@ function expectOk(result: PatchFuzzResult) {
 }
 
 test.each(sweepSeeds)('fuzz4 seed %d round-trips its date and format edits', (seed) => {
-  expectOk(fuzzOne4(seed, 3));
+  expectOk(fuzzOne4(seed));
 });
 
 if (historicalFuzzSeeds4.length > 0) {
   test.each(historicalFuzzSeeds4)('historical fuzz4 seed %d still passes', (seed) => {
-    expectOk(fuzzOne4(seed, 3));
+    expectOk(fuzzOne4(seed));
   });
 }

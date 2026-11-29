@@ -43,7 +43,7 @@ const historicalFuzzSeeds3 = [
 ];
 
 test.each(historicalFuzzSeeds3)('historical fuzz3 seed %d passes the full harness', (seed) => {
-  const result = fuzzOne3(seed, 3);
+  const result = fuzzOne3(seed);
   expect(result.status, result.error).toBe('ok');
 });
 
@@ -1118,7 +1118,7 @@ test('regression for fuzz seed 460447 (table replaced by an array-of-tables drop
   `);
 });
 
-test('regression for fuzz5 seed 112 (removing nested AOT item before adding parent entry)', () => {
+test('regression for fuzz7 seed 112 (removing nested AOT item before adding parent entry)', () => {
   const src = dedent`
     [[root]]
     id = "first"
@@ -1165,7 +1165,7 @@ test('regression for fuzz5 seed 112 (removing nested AOT item before adding pare
   `);
 });
 
-test('regression for fuzz5 seed 112 with inline formatting', () => {
+test('regression for fuzz7 seed 112 with inline formatting', () => {
   const src = dedent`
     [[root]]
     id = "first"
@@ -2234,8 +2234,10 @@ test('changing an AOT nested table from an array to an inline object (seed 62163
   expect(result).toEqual(dedent`
     [[""]]
     w4 = "x"
-    Lpfz.value = 1
-    Lpfz.nested = true
+
+    ["".Lpfz]
+    value = 1
+    nested = true
   `);
 });
 
@@ -4698,4 +4700,808 @@ test('distilled regression for fuzz seed 17339', () => {
 });
   expect(parse(result)).toEqual(obj);
   // expect(result).toEqual("g9suq18.pxa.f6xnljk = ' RO|*sL|<0Cue-QeSXY6M0*i~qTG'\neo3l4.o.vlu69 = -928814\ntj0f8b43c = \"C1IkIr 31dg!&o=L@Jg)$zg`[E0|E7`|7*o w|\"\ngiut = false\n# D&Y+Jj6$02P/v$Y,bIc%U}p6%Gf*4T.mOlnk`_S7\n\"\".xjqvmdb.a9ftleq82 = \"Kc:7xPLEt#<p@SVCd}ryS,F)dq=\"\nyt9v = 2039-04-17T15:13:24.036340Z\n# eB&[/o=`K1bV9Pj`o3BwUiW\n[\"\".e_h]\nk39 = {\nk12 = \"2\"\n}\nk67 = [ 3589.00 ] [\")\".\"?bc`;?9?\".xfogq3ww6u]\nsn4 = 2065-12-18\nr6jlue-9z4.u569tm.tv4k = [55173.56153, 84031.85882, \"4> !KyoWHg mKs\", \"oT0G$kn))`b@Y_D0\", true, 0x9, \"TTPUag%![)8Nii&]5@Je7I7:Ik;zZ-\", 0b0, true, 2037-10-01T15:44:16.086721Z]\np1o9yoz.\"fD9UR=W\" = 2047-07-24T00:43:15\n\n[r_t5mzwo.w.q06]\n\n[\"qD:+V/\".lo4hhl30q.k35i]\negsxgd.\"j$,=(Uqh\" = 782733\nnprc7jz = -96331.19755\n\"\".vdmppsz-e = 0o47136317\nf5.ehxng66 = 658041\n# -h1oKHXA8,&7;S:A[>zv|iDL3L_<VRP-4O4z\ngpru72iky.\"9y@_7:AD:\" = false\n\n[e]\nqyk.cvz = 493247\ntu.yspdb1 = \".0C+dkrcH@9cs nP)(GYa`Ccn%_0diX^~gLo*\"\n# PJH$GY+u}EkaSa<^1AdXR?}ZpFb>\nd = true\njrcsv.w-xh1fu5j = 24159.9024\n# *xH-PR\nyic = \":Ip#FD\"\n\"\" = 393480\n\"XrD#}-rqK\" = '''\nju\n*M9'''\n\"792/)U0,\".kwnp_vdhn = 'JM6)]r.ao'\nt0tfh5xih = '''\n1X2gB\nQt`\n\n^O<g\nIPjU\n|\nD/T(7J\n\nB:S{n?3'''\n# s 5=lVd]APf[I+^\n\n[wvdgw-.\"2OP/M`l@1\"]\nyaf.m = 971322\n# ]kvnop5GL{@YR*_`u*q?4ko&t[PQ5JXA/$\nfzv7y.\"eza>Kpk\" = [422282, true, nan, false, 'zD3B{![.lv&Fcs(|O3WC', 37_578.97025, \"N=]/sHL%PZxFZ%Gm*M;j\", 'Y[a#/j^F)bWwH0tA!b|i;8y]rIN>%>F0A_^rr4|>W>am4*', 604518]\nd1h28gbyzp.f.uowaw = 00:53:22.19\niLVWr_h17 = \"3q$dp_;V2!R}t=?@2wmD(OnH{,\"\n# PiaTw+{14D g69kIp9hkuN_hqw\n[dqj_cxo.\"ar;n2.LtHb\"]\nt-tdfew.lr3unvsx.betw6o = '0v9k:rw{(0)(j{z!sV]n^ &|l0<Ck>4iQJo3?qF;P$bLpl#5)'\n# ;budX-M\n\"MU6E[-iY\".w-sot1f.c5qwc9ny = 'l]8S2p2?.wVm)}c9y(H@,[aD=cuH2:r92NgWv^1b2t$HI-NN'\nbjyyv.f = \"\"\"\nQ<sW294CG9A@;\"\"\"\nj1.o.c0um0 = \"C?6;bh!z`jLc@YrOy`my\"\nvcxzw.wf9tg7.dx = 'VjS|Gu:mx1'\n\"+!\".\"{p<8>ed\".a = \"#PHWOey_&d MJ54TTw/(kqja]%`+fg;uyrD\"\nc3gs8.mvblbhg = false\n\"!W$-\".k4 = '#6TXz'\nny5onhkg29.yr.v_5tcq2bto = \"J`<=QY@]|i7bf&<#G~|o;*n/fW_U/v{I_DptK|Tm~BMkxnwNA\"\n# e9 pEg:3Yl~4`1^%,T)?7]89-i+3yS|cn,=\n\n[vxmsd7u.j0v.rg96-tbxaz]\n\"S{+%z\" = \"\"\"\nOA\ny1qKr%_Qx,;[.v\"\"\"\nvcfq_f9m9.\"Vdh@1b~XOh\" = 0x4f8bb\no.ffbp.vt177 = [\n    817426,\n    'fp`Qt8#@G:{9^b3lps|Kd,a$89+!EYsC[wAo9<(#&TY q8',\n    343755,\n    'L/lvdK-uq<rVMQWD{=4Qoy%8;rAxqQ!z$`',\n    \"\"\"\n$(^-\"\"\",\n    250887,\n    2013-07-23,\n    false,\n    \"t<WWtA\",\n    -819_532,\n]\n# e}>.u\n# =,0s@z*V@>g$y[L]9>dAjAn0mRiV{\n# 4}b.sJgxM3XQt.sMXwQ{G/3.d.Y\n\"u`7oSX/\".ie1.p0j7p = 550303\n\"t;}\" = 28322.58702\n3.j = 71026.4942\nhyx2tvv_u = 466407\nhj.\"W(l\".\"l(5c<?I\" = \"kp~|V?^(:;VN#F8p|$(*&)E&?)F6{}r#n_]q_~AlW>]_WW|\"\ndco.d4f84jq1k = 90_668.033775\nnhwnc6s-5r.jcpq4a9s1 = true\n\n[uuh7]\nuc-pw.wo4fo36-6l = 0x2a09182e\n\"b!`Uvu-6I}\".T.q9_2cq = \"7O;0sokx\"\n0.y2mhhcrk9- = 05:36:40\n\n[dm2wzqxtp9.rh3y.gl47l-4]\nq4y2n6p.\"K+:/^(\".uylg-mnej = \"Ca%L6p(tp~$Uk,+/~y@o`}<ZA& ?_M.BC9&)[urnEmzNYr5\"\n4.pm7k_zt3j.\"=H]aGZ\" = 783e-30\n# vIJenp%\ntsf.\"/_bg]#\".\"fsR1X*\" = 977545\n\"|_To+9loQ\".imh2x4zt1q.rjauqvm- = 0b10001001\nl.v6 = 0b10011110\nw9sxpe.o = 0o51\nw = \"\"\"\nHd\nD\nkxY<nKB,S1\nfS\"\"\"\ntjejny.r3p = false\ns.gy48-sxn = 502e-79\nr1nese = -92e+51\nu43_8yea7f.fmxldjro = 624_078\nz3azy = -148_356\n# }woSP&O0+{bG7:e1]{-G~bxj[b31sZjfy\n\n");
+});
+
+// Known failures from a sweep of seeds 0–3499 across fuzz7 (the structure-first
+// AOT harness with three mutations) and the `aot`, `aot-format` and
+// `aot-general` profiles. Each test is a readable reduction of one root cause;
+// `fuzz7.test.ts` and `fuzz-profiles.test.ts` replay the original seeds.
+// Each asserts the exact TOML produced and that it round-trips. The expected
+// text is what patch() produces when the same edits are applied one at a time,
+// since each edit alone patches correctly (the header-only table case follows
+// the output written when no earlier entry shadows the key). Once a fix lands,
+// drop the `.fails`.
+describe('regressions from fuzz7 sweep', () => {
+  // `servers[1].ports` exists only through its `[servers.ports.config]` header,
+  // while `servers[0].ports` is an array of tables. Dropping the header and
+  // writing `config` resolves `servers.ports` by key and lands in the first
+  // entry's `[[servers.ports]]` instead.
+  // Reduced from aot-general seed 3399 (also 2561 and 44 other aot-general seeds).
+  test('replacing a header-only table in a later entry with a scalar, when an earlier entry has an array of tables under the same key', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[1].ports.config = 'strict';
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      config = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The earlier entry's section is a plain table rather than an array of
+  // tables: the same key lookup merged `config` into `servers[0]`'s
+  // `[servers.ports]`.
+  test('replacing a header-only table in a later entry with a scalar, when an earlier entry has a table under the same key', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[1].ports.config = 'strict';
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      config = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement: the later entry has its own explicit `[servers.ports]`. The
+  // replacement must join that section, not the earlier entry's
+  // `[[servers.ports]]` with the same key.
+  test('replacing a sub-table of an explicit table in a later entry with a scalar, when an earlier entry has an array of tables under the same key', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[1].ports.config = 'strict';
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+      config = "strict"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Same shape. The diff pairs the entries by position: it edits `servers[0]`
+  // in place, turning its `[[servers.ports]]` into an empty table, and removes
+  // `servers[1]`. Replacing the nested array of tables with `{}` dropped
+  // `ports` instead of writing an empty `[servers.ports]` section.
+  // Reduced from aot-general seed 2402.
+  test('emptying a header-only table in a later entry and removing the earlier entry', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    delete obj.servers[1].ports.config;
+    obj.servers.splice(0, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement: the later entry has its own explicit `[servers.ports]`. The
+  // diff again edits `servers[0]` in place, turning `[[servers.ports]]` into
+  // `{ number = 8080 }`. That path used to flatten the table into a dotted
+  // `ports.number = 8080` row, which round-trips but loses the
+  // `[servers.ports]` section that applying the edits one at a time keeps.
+  test('deleting a sub-table of an explicit table in a later entry and removing the earlier entry keeps the section', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    delete obj.servers[1].ports.config;
+    obj.servers.splice(0, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      number = 8080
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The replacement for `ports` used to be rendered as if it sat at the
+  // document root, so under inlineTableStart 2 `config` (depth 2, counting
+  // `servers`) came out as a `[ports.config]` sub-table. Once
+  // `[servers.ports]` was kept as a section, that sub-table was flattened
+  // into a dotted `ports.config.mode = "strict"` above it, which defines
+  // `ports` before its header. `config` is now inline, as stringify() writes
+  // it. Found in review of the fix for aot-general seed 2402.
+  test('replacing a nested array of tables in an entry with a table that has a sub-table (inlineTableStart 2)', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[0].ports = { number: 8080, config: { mode: 'strict' } };
+
+    const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 8080
+      config = { mode = "strict" }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The same with two levels of sub-tables under inlineTableStart 3: `config`
+  // (depth 2) is a section after `[servers.ports]`, and `limits` (depth 3)
+  // is inline.
+  test('replacing a nested array of tables in an entry with a table that has nested sub-tables (inlineTableStart 3)', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers[0].ports = { number: 8080, config: { mode: 'strict', limits: { max: 5 } } };
+
+    const result = patch(src, obj, { inlineTableStart: 3 });
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [servers.ports]
+      number = 8080
+
+      [servers.ports.config]
+      mode = "strict"
+      limits = { max = 5 }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw "Node not found at lines.3": the insertion and the
+  // removal were merged into a single edit of the whole array, leaving a move
+  // of the remaining entries pointing at indexes the insertion would have
+  // shifted. Reduced from aot seed 2909 (also aot-format seed 2909, aot and aot-format
+  // seeds 583, 1310, 1367, 1685, 1825 and 2630, and fuzz7 seeds 2630 and 2881).
+  test('removing an array-of-tables entry and inserting one at the front', () => {
+    const src = dedent`
+      [[lines]]
+
+      [[lines]]
+      sku = "banana"
+
+      [[lines]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.lines.splice(1, 1);
+    obj.lines.splice(0, 0, { sku: 'cherry' });
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "cherry"
+
+      [[lines]]
+
+      [[lines]]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Reduced from fuzz7 seed 1145.
+  test('inserting an array-of-tables entry at the front and then removing a later one', () => {
+    const src = dedent`
+      [[lines]]
+
+      [[lines]]
+      sku = "banana"
+
+      [[lines]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.lines.splice(0, 0, { sku: 'cherry' });
+    obj.lines.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "cherry"
+
+      [[lines]]
+
+      [[lines]]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The scalar turns the array of tables into an inline array, which is
+  // rebuilt as a whole. patch() used to throw "Node not found at lines.4": a
+  // move of the old entries was still applied, with indexes that counted the
+  // inserted scalar. Reduced from aot-general seed 887.
+  test('removing an array-of-tables entry and inserting a scalar at the front', () => {
+    const src = dedent`
+      [[lines]]
+
+      [[lines]]
+
+      [[lines]]
+      sku = "banana"
+
+      [[lines]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.lines.splice(2, 1);
+    obj.lines.splice(0, 0, 'note');
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      lines = [ "note", {}, {}, {} ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw `Incompatible child type "String"`, while each edit
+  // alone, or the string append with only one of the parent edits,
+  // round-tripped. Reduced from fuzz7 seed 1894.
+  test('appending a string to a nested array of tables while removing and inserting parent entries', () => {
+    const src = dedent`
+      [[orders]]
+
+      [[orders]]
+
+      [[orders.lines]]
+
+      [[orders.lines]]
+
+      [[orders]]
+      id = 3
+    `;
+
+    const obj = parse(src) as any;
+    obj.orders[1].lines.push('note');
+    obj.orders.splice(2, 1);
+    obj.orders.splice(0, 0, { id: 0 });
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[orders]]
+      id = 0
+
+      [[orders]]
+
+      [[orders]]
+      lines = [ {}, {}, "note" ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The output used to keep the `[routes.args]` of the removed entry's
+  // neighbour and merge the other entry's `value` into it, defining `value`
+  // twice. Reduced from aot-format seed 1204.
+  test('removing the first entry and appending one, when entries own sub-tables (inlineTableStart 2)', () => {
+    const src = dedent`
+      [[routes]]
+
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+    `;
+
+    const obj = parse(src) as any;
+    obj.routes.push({ name: 'new' });
+    obj.routes.splice(0, 1);
+
+    const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+
+      [[routes]]
+      name = "new"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Reduced from aot-format seed 2053.
+  test('removing the last entry and inserting one in the middle, when entries own sub-tables (inlineTableStart 2)', () => {
+    const src = dedent`
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+
+      [[routes]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.routes.splice(2, 1);
+    obj.routes.splice(1, 0, { name: 'new', weight: 3 });
+
+    const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+      name = "new"
+      weight = 3
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The diff edits `groups[1].route` from `{ args = {} }` into the nested
+  // array of tables of the removed entry. Rendered as `[[route]]` plus a
+  // `[route.args]` sub-table, the sub-table used to be flattened into a dotted
+  // `route.args.value = 1` above the `[[groups.route]]` header, which
+  // redefines `route`. The diff rewrites `route`, so `args` (depth 2,
+  // counting `groups`) follows inlineTableStart and is inline, unlike the
+  // `[groups.route.args]` section that applying the edits one at a time
+  // keeps. Reduced from aot-format seed 2363 (also aot-format seed 914).
+  test('removing a nested array-of-tables entry and a parent entry (inlineTableStart 2)', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [groups.route.args]
+
+      [[groups]]
+
+      [[groups.route]]
+
+      [[groups.route]]
+
+      [groups.route.args]
+      value = 1
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].route.splice(0, 1);
+    obj.groups.splice(1, 1);
+
+    const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [[groups.route]]
+      args = { value = 1 }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement with the default format: the sub-table stays inline. The new
+  // `[[groups.route]]` header follows the blank-line spacing of the
+  // `[groups.route.args]` section it replaces.
+  test('removing a nested array-of-tables entry and a parent entry', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [groups.route.args]
+
+      [[groups]]
+
+      [[groups.route]]
+
+      [[groups.route]]
+
+      [groups.route.args]
+      value = 1
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].route.splice(0, 1);
+    obj.groups.splice(1, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [[groups.route]]
+      args = { value = 1 }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The diff inserts the front entry, then removes `discount` from and adds
+  // `sku` to `lines[3]`, which only exists after that insertion. Those two
+  // changes used to be merged into one edit of the entry, so the output wrote
+  // the first inserted entry twice, lost the second one, and left
+  // `[lines.discount]` behind although its entry was removed.
+  // Reduced from aot seed 1399 (also aot-format seed 1399).
+  test('removing the entry that owns a sub-table, then inserting entries at the front and the end', () => {
+    const src = dedent`
+      [[lines]]
+
+      [[lines]]
+
+      [[lines]]
+
+      [lines.discount]
+    `;
+
+    const obj = parse(src) as any;
+    obj.lines.splice(2, 1);
+    obj.lines.splice(0, 0, { sku: 'apple' });
+    obj.lines.splice(3, 0, { sku: 'banana' });
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "apple"
+
+      [[lines]]
+
+      [[lines]]
+
+      [[lines]]
+      sku = "banana"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The rewritten array used to be emitted as `items = [...]` directly under
+  // `[[catalog]]`, dropping the `section` segment of its key.
+  // Reduced from aot-format seed 2124.
+  test('rewriting a nested array of tables as an inline array keeps its intermediate key (inlineTableStart 0)', () => {
+    const src = dedent`
+      [[catalog]]
+
+      [[catalog.section.items]]
+
+      [[catalog.section.items]]
+
+      [[catalog.section.items]]
+      sku = "cherry"
+    `;
+
+    const obj = parse(src) as any;
+    obj.catalog[0].section.items.splice(2, 1);
+    obj.catalog[0].section.items.splice(1, 0, { sku: 'banana' });
+
+    const result = patch(src, obj, { inlineTableStart: 0 });
+    expect(result).toEqual(dedent`
+      [[catalog]]
+
+      [[catalog.section.items]]
+
+      [[catalog.section.items]]
+      sku = "banana"
+
+      [[catalog.section.items]]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw "Node not found at orders.0.lines.3". The scalar
+  // turns `orders` into an inline array, rebuilt as a whole, but the move of
+  // the nested `lines` entries was still applied to the old `[[orders.lines]]`.
+  // Reduced from fuzz7 seed 16610 (also fuzz7 seeds 52230, 79614 and 93182).
+  test('appending a scalar to an array of tables while removing and inserting entries of a nested one', () => {
+    const src = dedent`
+      [[orders]]
+
+      [[orders.lines]]
+      sku = "a"
+
+      [[orders.lines]]
+      sku = "b"
+
+      [[orders.lines]]
+      sku = "c"
+
+      [[orders]]
+    `;
+
+    const obj = parse(src) as any;
+    obj.orders.push('note');
+    obj.orders[0].lines.splice(0, 0, { sku: 'z' });
+    obj.orders[0].lines.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      orders = [ { lines = [ { sku = "z" }, { sku = "a" }, { sku = "c" } ] }, {}, "note" ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The round trip used to keep `[groups.routes.args]` and lose `weight`. The
+  // diff removes `groups[0]` first, so `groups[1].routes[1]` is the old third
+  // entry's second route, but its key changes were merged into one edit
+  // because the original `groups[1]` has no `routes[1]`.
+  // Reduced from fuzz7 seed 99741.
+  test('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups.routes]]
+      id = "a"
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups.routes]]
+      id = "c"
+
+      [groups.routes.args]
+      value = 2
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].routes.splice(1, 0, { id: 'b', weight: 5 });
+    obj.groups.splice(0, 1);
+    obj.groups[1].routes.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups.routes]]
+      id = "b"
+      weight = 5
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The output used to write "note" twice. The diff removes `groups[0]`
+  // first, so the changes to `groups[1].routes` target the old fourth entry.
+  // The first Add rebuilt `routes` as an inline array from its updated value,
+  // "note" included, and the next Add appended "note" again.
+  // Reduced from fuzz7 seed 68378.
+  test('appending a scalar to a nested array of tables in a later entry, then removing two entries', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups.routes]]
+      id = "a"
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "b"
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "d"
+
+      [groups.routes.args]
+      value = 2
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[3].routes.splice(2, 0, 'note');
+    obj.groups.splice(0, 1);
+    obj.groups.splice(1, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+      routes = [ { id = "c" }, { id = "d", args = { value = 2 } }, "note" ]
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw "Node not found at groups.1.routes.3". The diff
+  // removes `groups[0]` first, then inserts at the front of
+  // `groups[1].routes`, moves and removes routes. The original `groups[1]` is
+  // the entry whose `routes` is a plain table, so the insert and the removal
+  // were merged into one edit and the move pointed at a route that doesn't
+  // exist.
+  // Reduced from fuzz7 seed 212949.
+  test('inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry in front of others', () => {
+    const src = dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "d"
+
+      [[groups.routes]]
+      id = "e"
+    `;
+
+    const obj = parse(src) as any;
+    obj.groups[2].routes.splice(0, 0, { id: 'c', weight: 5 });
+    obj.groups.splice(0, 1);
+    obj.groups[1].routes.splice(2, 1);
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [groups.routes.args]
+      value = 1
+
+      [[groups]]
+
+      [[groups.routes]]
+      id = "c"
+      weight = 5
+
+      [[groups.routes]]
+      id = "c"
+
+      [[groups.routes]]
+      id = "e"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
 });

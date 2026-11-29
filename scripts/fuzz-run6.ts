@@ -1,9 +1,9 @@
 // Fuzz-runner variant for dotted-key/header overlaps and structural replacements.
 //
 // Run an inclusive range:
-//   npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999 --mutations 1
+//   npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999
 // Stop at the first failure:
-//   npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999 --mutations 1 --fast-fail
+//   npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999 --fast-fail
 import { fuzzOne6 } from '../src/__tests__/fuzz-patch6';
 
 const args = process.argv.slice(2);
@@ -15,7 +15,8 @@ const hasFlag = (name: string) => args.includes(`--${name}`);
 
 const seed = param('seed', 0);
 const to = param('to', seed);
-const mutations = param('mutations', 1);
+// Each variant defines its mutation count; --mutations N overrides it.
+const mutations = args.includes('--mutations') ? param('mutations', 0) : undefined;
 const progress = param('progress', 0);
 const fastFail = hasFlag('fast-fail');
 const failures: string[] = [];

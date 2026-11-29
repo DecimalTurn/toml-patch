@@ -17,11 +17,18 @@ export type FuzzProfile = 'aot' | 'aot-format' | 'aot-general' | 'general-format
 const formatComparator: FuzzComparator = (expected, actual, format) =>
   deepEqual(normalizeNewlines(expected, format), normalizeNewlines(actual, format));
 
-export function profileConfig(profile: FuzzProfile, mutationCount: number): FuzzConfig {
+// Each profile defines how many mutations a seed applies; pass `mutationCount`
+// only to override it while investigating a seed.
+export function profileConfig(profile: FuzzProfile, mutationCount?: number): FuzzConfig {
+  const config = baseProfileConfig(profile);
+  return mutationCount === undefined ? config : { ...config, mutationCount };
+}
+
+function baseProfileConfig(profile: FuzzProfile): FuzzConfig {
   switch (profile) {
     case 'aot':
       return {
-        mutationCount,
+        mutationCount: 3,
         generateSource: generateAotSource,
         generateFormat: () => undefined,
         mutate: aotRemovalMutationStrategy,
@@ -31,7 +38,7 @@ export function profileConfig(profile: FuzzProfile, mutationCount: number): Fuzz
       };
     case 'aot-format':
       return {
-        mutationCount,
+        mutationCount: 3,
         generateSource: generateAotSource,
         generateFormat: createFormatGenerator(true, true, true),
         mutate: aotRemovalMutationStrategy,
@@ -41,7 +48,7 @@ export function profileConfig(profile: FuzzProfile, mutationCount: number): Fuzz
       };
     case 'aot-general':
       return {
-        mutationCount,
+        mutationCount: 3,
         generateSource: generateAotSource,
         generateFormat: () => undefined,
         mutate: createDefaultMutationStrategy(),
@@ -50,7 +57,7 @@ export function profileConfig(profile: FuzzProfile, mutationCount: number): Fuzz
       };
     case 'general-format':
       return {
-        mutationCount,
+        mutationCount: 3,
         sourceTransforms: [
           (source, context) => shortenFractionalSeconds(
             source,
@@ -69,7 +76,7 @@ export function profileConfig(profile: FuzzProfile, mutationCount: number): Fuzz
 export function runProfile(
   seed: number,
   profile: FuzzProfile,
-  mutationCount = 3
+  mutationCount?: number
 ): PatchFuzzResult {
   return runFuzz(seed, profileConfig(profile, mutationCount));
 }

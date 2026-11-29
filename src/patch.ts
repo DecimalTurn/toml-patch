@@ -578,6 +578,26 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     const parentPath = change.path.slice(0, -1);
     if (parentPath.length === 0) continue; // never coalesce at the document root itself
 
+    // An array of tables has no node of its own either, but its entries are
+    // indexed, not keyed: removing and inserting entries is an ordinary list
+    // edit, and merging it into one Edit left any Move on the same array
+    // pointing at indexes the dropped Add would have shifted ("Node not
+    // found", aot-seed 2909). The array isn't always found in `original` to
+    // check: when an outer entry was removed first, the path's indexes are
+    // already shifted and may lead to an entry where the key is a plain table
+    // (fuzz7 seed 212949). An index is never a key of an implicit table, so
+    // skip every one.
+    if (typeof last(change.path) === 'number') continue;
+
+    // Likewise for keys of an array element: an inline table or a
+    // `[[header]]` entry always has a node of its own, so a parent missing
+    // from `original` only means an earlier Add or Remove shifted the index
+    // the path uses. Merging such a Remove and Add into an Edit of the element
+    // wrote the wrong values into the wrong entry (aot seed 1399), or dropped
+    // them when the shift came from removing an outer entry (fuzz7 seed
+    // 99741).
+    if (typeof last(parentPath) === 'number') continue;
+
     const key = JSON.stringify(parentPath);
     let group = groups.get(key);
     if (!group) {
@@ -684,7 +704,15 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     );
     if (elementChanges.length < 2) continue;
 
-    for (const change of elementChanges) {
+    // The Edit rebuilds the whole array from its updated value, so a Move of
+    // its entries, or of anything nested in them, is already covered. Left
+    // behind, it ran against the old entries with indexes that counted the
+    // merged Add ("Node not found", aot-general seed 887, and fuzz7 seed
+    // 16610 for a nested array of tables).
+    const entryMoves = changes.filter(c =>
+      !consumed.has(c) && isMove(c) && arraysEqual(c.path.slice(0, prefix.length), prefix)
+    );
+    for (const change of [...elementChanges, ...entryMoves]) {
       consumed.add(change);
     }
     coalescedEdits.push({ type: ChangeType.Edit, path: prefix });
@@ -1674,7 +1702,19 @@ function applyChanges(
     return result;
   };
 
+  // Arrays of tables rewritten as a whole inline array from their updated
+  // value. Later changes inside one are already part of that value: applying
+  // them again appended a scalar twice (fuzz7 seed 68378).
+  const rebuiltArrayPaths: Change['path'][] = [];
+
   changes.forEach(change => {
+    if (rebuiltArrayPaths.some(arrayPath =>
+      (change.path.length > arrayPath.length || isMove(change))
+        && arraysEqual(change.path.slice(0, arrayPath.length), arrayPath)
+    )) {
+      return;
+    }
+
     if (isAdd(change)) {
 
       let child = findByPath(updated, change.path);
@@ -1736,6 +1776,7 @@ function applyChanges(
             }
             insert(original, destination, replacementRow, insertionIndex);
             commentEligibleNodes.add(replacementRow);
+            rebuiltArrayPaths.push(parent_path);
             return;
           }
         }
@@ -2084,6 +2125,17 @@ function applyChanges(
           }
         }
         
+        const addedEntryKey = isKeyValue(child)
+          ? child
+          : isInlineItem(child) && isKeyValue(child.item) ? child.item : undefined;
+        // A new `[[array]]` entry follows inlineTableStart for its objects
+        // like a new `[table]` does: under 2, `ports` in a pushed
+        // `{ name, ports = { … } }` is at depth 1 and becomes a
+        // `[servers.ports]` section right after the new entry.
+        const newEntrySections = format.inlineTableStart !== undefined && format.inlineTableStart > 0
+            && isDocument(parent) && isTableArray(child)
+          ? convertNestedInlineTablesToMultiline(child, original, format)
+          : [];
         // Check if we should convert nested inline tables to multiline tables
         if (format.inlineTableStart !== undefined && format.inlineTableStart > 0 && isDocument(parent) && isTable(child)) {
           const additionalTables = convertNestedInlineTablesToMultiline(child, original, format);
@@ -2095,6 +2147,15 @@ function applyChanges(
           for (const table of additionalTables) {
             insert(original, original, table, undefined);
           }
+        } else if (isTableArray(parent) && addedEntryKey
+            && addedTableBecomesSection(addedEntryKey, parent, change.path, format)) {
+          // An object added to an array-of-tables entry follows
+          // inlineTableStart like one added to a `[table]`: under 2,
+          // `servers[0].limits = { cpu = { … } }` is at depth 1 and becomes
+          // `[servers.limits]`, placed inside the entry.
+          convertInlineTableToSeparateSection(
+            addedEntryKey, parent, original, format, nestedSectionInsertIndex(original, parent)
+          );
         } else {
           // Root-level key-values belong to TOML's implicit root table, which
           // spans from the start of the document up to (but not including) the
@@ -2178,6 +2239,10 @@ function applyChanges(
           }
           insert(original, parent, childToInsert, resolvedIndex, undefined, inlineHostItems);
           if (restoredKeySegments) restoredInsertContainers.add(parent);
+          let sectionIndex = (original.items as TreeNode[]).indexOf(childToInsert) + 1;
+          for (const table of newEntrySections) {
+            insert(original, original, table, sectionIndex++);
+          }
         }
       } else if (isInlineTable(parent)) {
         // Adding the first item back into an inline table emptied by
@@ -2239,19 +2304,31 @@ function applyChanges(
           insert(original, parent, child, undefined, undefined, inlineHostItems);
         }
       } else {
+        // The added key arrives wrapped in an InlineItem when the diffing
+        // document (inlineTableStart clamped to 1) wrote its parent inline,
+        // e.g. `config` under `[server.ports]`.
+        const addedTableKey = isInlineItem(child) && isKeyValue(child.item) ? child.item : undefined;
         // Check if we should convert inline tables to multiline tables when adding to existing tables
         if (format.inlineTableStart !== undefined && format.inlineTableStart > 0 && isKeyValue(child) && isInlineTable(child.value) && isTable(parent)) {
           // Calculate the depth of the inline table that would be created
           const baseTableKey = parent.key.item.value;
           const nestedTableKey = [...baseTableKey, ...child.key.value];
           const depth = calculateTableDepth(nestedTableKey);
-          
+
           // Convert to separate section only if depth is less than inlineTableStart
           if (depth < format.inlineTableStart) {
-            convertInlineTableToSeparateSection(child, parent, original, format);
+            convertInlineTableToSeparateSection(child, parent, original, format, nestedSectionInsertIndex(original, parent));
           } else {
             insert(original, parent, child);
           }
+        } else if (isTable(parent) && addedTableKey
+            && addedTableBecomesSection(addedTableKey, parent, change.path, format)) {
+          // The same conversion for a wrapped key: under inlineTableStart 3,
+          // `config` added under `[servers.ports]` or `[server.ports]` is at
+          // depth 2 and becomes `[….ports.config]`.
+          convertInlineTableToSeparateSection(
+            addedTableKey, parent, original, format, nestedSectionInsertIndex(original, parent)
+          );
         } else if (format.inlineTableStart === 0 && isKeyValue(child) && isInlineTable(child.value) && isDocument(parent)) {
           insert(original, parent, child, undefined, true);
         } else {
@@ -2827,7 +2904,14 @@ function applyChanges(
                 // `[parentKey]` header would duplicate it and fail the
                 // re-parse with "Table already defined".  Merge the fresh KV
                 // into the surviving section instead.
-                const survivingParent = (original.items as TreeNode[]).find(n =>
+                // Inside an array-of-tables entry, only that entry's sections
+                // count: an earlier entry's `[[servers.ports]]` or
+                // `[servers.ports]` shares the key but belongs to another
+                // entry, and merging there moves the value out of its own.
+                const parentCandidates = aotOwner && keyStartsWith(parentKey, aotOwner.key.item.value)
+                  ? findAotScopedDocumentItems(original, parentKey, aotOwner)
+                  : original.items as TreeNode[];
+                const survivingParent = parentCandidates.find(n =>
                   n !== existing
                   && (isTable(n) || isTableArray(n))
                   && arraysEqual((n as Table | TableArray).key.item.value, parentKey));
@@ -4523,6 +4607,17 @@ function handleStructuralEdit(
       // Remember where the old sub-entries sat so a replacement [[section]]
       // takes their place rather than drifting below later siblings.
       const removedIndex = toRemove.length > 0 ? original.items.indexOf(toRemove[0]) : -1;
+      // Replacement sections follow the spacing of the sections they replace,
+      // or of the array's other sub-sections: a blank line before each, or
+      // none.
+      const spacingSample = toRemove.length > 0
+        ? toRemove[0]
+        : (original.items as TreeNode[]).find(node =>
+          (isTable(node) || isTableArray(node))
+            && node.key.item.value.length > entryKey.length
+            && keyStartsWith(node.key.item.value, entryKey)
+        );
+      const sectionLeadingLines = spacingSample ? sectionLeadingLinesBefore(original, spacingSample) : 1;
       for (const prefixNode of toRemove) {
         removeMember(original, original, prefixNode);
       }
@@ -4563,7 +4658,20 @@ function handleStructuralEdit(
           tail = { [change.path[k]]: tail };
         }
       }
-      const tailDoc = parseJS(tail, format);
+      // The tail is rendered as if it sat at the document root, but its keys
+      // are nested `tailBaseDepth` levels deep, so lower inlineTableStart by
+      // that much: under inlineTableStart 2, `config` in
+      // `servers[0].ports = { number, config = { … } }` is at depth 2 and
+      // must stay inline, as stringify() writes it. Keep it at 1 or more so
+      // the tail's own top-level table can still be a section, which is how
+      // a replaced value that was written as sections keeps that style.
+      // inlineTableStart 0 asks for no sections at all and stays as it is.
+      const inlineTableStart = format.inlineTableStart ?? 1;
+      const tailBaseDepth = isTableArrayValue(jsValue) ? fullChangedKey.length - 1 : entryKey.length;
+      const tailFormat = inlineTableStart === 0
+        ? format
+        : resolveTomlFormat({ ...format, inlineTableStart: Math.max(1, inlineTableStart - tailBaseDepth) }, format);
+      const tailDoc = parseJS(tail, tailFormat);
       const tailToml = toTOML(tailDoc.items, format);
       const tailCst = Array.from(parseTOML(tailToml));
 
@@ -4582,9 +4690,30 @@ function handleStructuralEdit(
         }
       };
 
+      // The last section inserted from the tail, `[[route]]` or `[ports]`,
+      // with the key prefix and spacing it was inserted with: a `[table]`
+      // rendered after it with a longer key is one of its sub-tables.
+      let renderedSection: { key: string[]; parentKey: string[]; leadingLines: number } | undefined;
+
       for (const item of tailCst) {
         if (isKeyValue(item)) {
           upsertEntryKeyValue(item);
+          continue;
+        }
+
+        // A sub-table of a section inserted from the tail (`[[route]]` then
+        // `[route.args]`, or `[ports]` then `[ports.config]`, inside a
+        // `[[groups]]` entry under inlineTableStart 3) goes right after it,
+        // re-keyed the same way. Flattening it into the entry instead wrote a
+        // dotted `route.args.value = 1` or `ports.config.mode = "strict"`
+        // above the section's header, which redefines the key (fuzz seed
+        // 2363, and a review of the 2402 fix).
+        if (isTable(item) && renderedSection
+            && keyStartsWith((item as Table).key.item.value, renderedSection.key)) {
+          insertReplacementTableArray(
+            original, item as Table, renderedSection.parentKey, sectionInsertIndex++, format,
+            commentEligibleNodes, renderedSection.leadingLines
+          );
           continue;
         }
 
@@ -4612,6 +4741,23 @@ function handleStructuralEdit(
             }
             continue;
           }
+          // Keep the table as a `[servers.ports]` section where the old
+          // sub-entries sat, separated by a blank line like any other section
+          // header, when:
+          // - it has no rows: flattening would drop the key, so replacing
+          //   `[[servers.ports]]` with `{}` lost `ports` (fuzz seed 2402);
+          // - it is the edited value itself and the old value was written as
+          //   sections: replacing `[[servers.ports]]` with `{ number = 8080 }`
+          //   keeps a section rather than becoming a dotted
+          //   `ports.number = 8080` row.
+          const replacesSection = removedIndex >= 0 && arraysEqual(tableKey, changedKey);
+          if (replacesSection || !((item as Table).items as TreeNode[]).some(isKeyValue)) {
+            renderedSection = { key: tableKey, parentKey: entryKey, leadingLines: 2 };
+            insertReplacementTableArray(
+              original, item as Table, entryKey, sectionInsertIndex++, format, commentEligibleNodes, 2
+            );
+            continue;
+          }
           for (const row of (item as Table).items as TreeNode[]) {
             if (!isKeyValue(row)) continue;
             rekeyKeyValue(row, tableKey.concat(row.key.value), format);
@@ -4620,8 +4766,14 @@ function handleStructuralEdit(
         }
 
         if (isTableArray(item)) {
+          renderedSection = {
+            key: item.key.item.value,
+            parentKey: fullChangedKey.slice(0, -1),
+            leadingLines: sectionLeadingLines
+          };
           insertReplacementTableArray(
-            original, item, fullChangedKey.slice(0, -1), sectionInsertIndex++, format, commentEligibleNodes
+            original, item, fullChangedKey.slice(0, -1), sectionInsertIndex++, format, commentEligibleNodes,
+            sectionLeadingLines
           );
         }
       }
@@ -5097,10 +5249,10 @@ function replaceEmptiedTableArrays(doc: Document, emptiedKeys: Map<string, Path>
  * @param format - The formatting options
  * @returns Array of additional tables that should be added to the document
  */
-function convertNestedInlineTablesToMultiline(table: Table, original: Document, format: TomlFormat): Table[] {
+function convertNestedInlineTablesToMultiline(table: Table | TableArray, original: Document, format: TomlFormat): Table[] {
   const additionalTables: Table[] = [];
-  
-  const processTableForNestedInlines = (currentTable: Table, tablesToAdd: Table[]) => {
+
+  const processTableForNestedInlines = (currentTable: Table | TableArray, tablesToAdd: Table[]) => {
     for (let i = currentTable.items.length - 1; i >= 0; i--) {
       const item = currentTable.items[i];
       if (isKeyValue(item) && isInlineTable(item.value)) {
@@ -5146,16 +5298,23 @@ function convertNestedInlineTablesToMultiline(table: Table, original: Document, 
  * properties from the inline table to the separate table section.
  * 
  * @param child - The KeyValue node with an InlineTable as its value
- * @param parent - The parent table where the KeyValue would be added
+ * @param parent - The parent table or array-of-tables entry where the KeyValue would be added
  * @param original - The original document for inserting new items
  * @param format - The formatting options
+ * @param index - Where to insert the new sections in the document; at its end when omitted
  */
-function convertInlineTableToSeparateSection(child: KeyValue, parent: Table, original: Document, format: TomlFormat): void {
+function convertInlineTableToSeparateSection(
+  child: KeyValue,
+  parent: Table | TableArray,
+  original: Document,
+  format: TomlFormat,
+  index?: number
+): void {
   // Convert the inline table to a separate table section
   const baseTableKey = parent.key.item.value; // Get the parent table's key path
   const nestedTableKey = [...baseTableKey, ...child.key.value]; // Combine with the new key
   const separateTable = generateTable(nestedTableKey, format.escapeSequenceUpperCase);
-  
+
   // We know child.value is an InlineTable from the calling context
   if (isInlineTable(child.value)) {
     // Move all items from the inline table to the separate table
@@ -5165,18 +5324,54 @@ function convertInlineTableToSeparateSection(child: KeyValue, parent: Table, ori
       }
     }
   }
-  
+
   // Add the separate table to the document
-  insert(original, original, separateTable, undefined);
-  
+  let nextIndex = index;
+  insert(original, original, separateTable, nextIndex);
+  if (nextIndex !== undefined) nextIndex++;
+
   // Update the parent table's end position since we're not adding the inline table to it
   postInlineItemRemovalAdjustment(parent);
-  
+
   // Also handle any nested inline tables within the new table
   const additionalTables = convertNestedInlineTablesToMultiline(separateTable, original, format);
   for (const table of additionalTables) {
-    insert(original, original, table, undefined);
+    insert(original, original, table, nextIndex);
+    if (nextIndex !== undefined) nextIndex++;
   }
+}
+
+/**
+ * Where a new section nested under `parent` goes when `parent` is in an
+ * array-of-tables entry: right after `parent` and the sections already
+ * nested under it, so the new header stays inside that entry instead of
+ * landing at the end of the document, possibly under a later entry.
+ */
+function nestedSectionInsertIndex(document: Document, parent: Table | TableArray): number {
+  const followers = isTableArray(parent)
+    ? findAotEntryScopeItems(document, parent)
+    : (document.items as Block[]).slice(document.items.indexOf(parent) + 1);
+  return ownedSectionsEndIndex(document, parent, followers);
+}
+
+/**
+ * Whether an inline table added as `child` under `parent` should be written
+ * as its own `[section]` instead: `inlineTableStart` puts its depth, counted
+ * from the document root, above the inline threshold. Only when the
+ * section's key is exactly the change path's keys, so a key whose missing
+ * intermediate segments are restored later never gets a wrong header.
+ */
+function addedTableBecomesSection(
+  child: KeyValue,
+  parent: Table | TableArray,
+  changePath: Path,
+  format: TomlFormat
+): boolean {
+  if (format.inlineTableStart === undefined || format.inlineTableStart === 0) return false;
+  if (!isInlineTable(child.value)) return false;
+  const nestedTableKey = [...parent.key.item.value, ...child.key.value];
+  if (!arraysEqual(nestedTableKey, changePath.filter(segment => typeof segment === 'string'))) return false;
+  return calculateTableDepth(nestedTableKey) < format.inlineTableStart;
 }
 
 /**
@@ -5397,6 +5592,17 @@ function ownedSectionsEndIndex(document: Document, owner: Table | TableArray, fo
 }
 
 /**
+ * The `leadingLines` that reproduces the gap above `node`: 2 when a blank
+ * line separates it from the item before it, 1 when nothing does.
+ */
+function sectionLeadingLinesBefore(document: Document, node: TreeNode): number {
+  const index = (document.items as TreeNode[]).indexOf(node);
+  if (index <= 0) return 1;
+  const gap = node.loc.start.line - document.items[index - 1].loc.end.line;
+  return gap >= 2 ? 2 : 1;
+}
+
+/**
  * Re-keys a section rendered relative to `parentKey` (`[[items]]` →
  * `[[route.args.deep.items]]`) and inserts it at `index` in the document.
  */
@@ -5406,7 +5612,8 @@ function insertReplacementTableArray(
   parentKey: string[],
   index: number,
   format: TomlFormat,
-  commentEligibleNodes: WeakSet<TreeNode>
+  commentEligibleNodes: WeakSet<TreeNode>,
+  leadingLines = 1
 ): void {
   const keyNode = section.key.item;
   const oldRaw = keyNode.raw;
@@ -5419,7 +5626,7 @@ function insertReplacementTableArray(
     section.key.loc.end.column += delta;
   }
 
-  insert(document, document, section, index, undefined, undefined, 1);
+  insert(document, document, section, index, undefined, undefined, leadingLines);
   commentEligibleNodes.add(section);
 }
 

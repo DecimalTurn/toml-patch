@@ -63,7 +63,7 @@ export function spaceDottedKeySeparators(source: string): string {
 
 // Uses the same generated TOML as fuzzOne, but adds spaces around syntactic dotted-key
 // separators before parsing and patching.
-export function fuzzOne2(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne2(seed: number, mutationCount = 3): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     sourceTransforms: [source => spaceDottedKeySeparators(source)],

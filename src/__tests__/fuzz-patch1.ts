@@ -7,7 +7,7 @@
  */
 import { createFormatGenerator, runFuzz, type PatchFuzzResult } from './fuzz-patch';
 
-export function fuzzOne1(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne1(seed: number, mutationCount = 3): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     generateFormat: createFormatGenerator(false, false, false),

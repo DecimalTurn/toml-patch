@@ -73,7 +73,9 @@ export function scaffoldImports(output: string): string[] {
 function main(): void {
   const seed = Number(arg('--seed'));
   const profile = arg('--profile') as FuzzProfile | undefined;
-  const mutationCount = Number(arg('--mutations') ?? '1');
+  // Without --mutations, the seed replays with the profile's own mutation count.
+  const mutationsArg = arg('--mutations');
+  const mutationCount = mutationsArg === undefined ? undefined : Number(mutationsArg);
   const output = arg('--out');
   const supportedProfiles: FuzzProfile[] = ['aot', 'aot-format', 'aot-general'];
 

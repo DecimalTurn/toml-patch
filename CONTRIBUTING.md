@@ -87,7 +87,7 @@ The captured output is written to `tmp-test-output.md`, which is ignored by Git.
 To check a single seed in the format-aware `fuzz3` harness, run:
 
 ```powershell
-npx -y tsx scripts/fuzz-run3.ts --seed 2151 --to 2151 --mutations 3
+npx -y tsx scripts/fuzz-run3.ts --seed 2151 --to 2151
 ```
 
 To generate a distilled test for that `fuzz3` seed, use the variant 3 option:
@@ -100,7 +100,7 @@ For a date-precision or format-option seed, the format is the input: check and
 distill it with variant 4.
 
 ```powershell
-npx -y tsx scripts/fuzz-run4.ts --seed 10 --to 10 --mutations 3
+npx -y tsx scripts/fuzz-run4.ts --seed 10 --to 10
 npx -y tsx scripts/distill-seed.ts --seed 10 --variant 4 --out ./seed-10.fuzz4.test.ts
 ```
 

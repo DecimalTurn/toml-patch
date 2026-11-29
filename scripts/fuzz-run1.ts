@@ -1,9 +1,9 @@
 // Fuzz runner variant 1: the general patch baseline.
 //
 // Run an inclusive range:
-//   npx -y tsx scripts/fuzz-run1.ts --seed 0 --to 9999 --mutations 3
+//   npx -y tsx scripts/fuzz-run1.ts --seed 0 --to 9999
 // Stop at the first failure:
-//   npx -y tsx scripts/fuzz-run1.ts --seed 0 --to 9999 --mutations 3 --fast-fail
+//   npx -y tsx scripts/fuzz-run1.ts --seed 0 --to 9999 --fast-fail
 import { fuzzOne1 } from '../src/__tests__/fuzz-patch1';
 
 const args = process.argv.slice(2);
@@ -15,7 +15,8 @@ const hasFlag = (name: string) => args.includes(`--${name}`);
 
 const seed = param('seed', 0);
 const to = param('to', seed);
-const mutations = param('mutations', 3);
+// Each variant defines its mutation count; --mutations N overrides it.
+const mutations = args.includes('--mutations') ? param('mutations', 0) : undefined;
 const fastFail = hasFlag('fast-fail');
 const failures: string[] = [];
 let scanned = 0;

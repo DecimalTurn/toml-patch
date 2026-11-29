@@ -36,7 +36,7 @@ const VARIANT_4: FuzzOptions = {
   dateFocus: true
 };
 
-export function fuzzOne4(seed: number, mutationCount: number): PatchFuzzResult {
+export function fuzzOne4(seed: number, mutationCount = 3): PatchFuzzResult {
   return runFuzz(seed, {
     mutationCount,
     sourceTransforms: [

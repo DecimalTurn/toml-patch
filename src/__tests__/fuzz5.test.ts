@@ -23,22 +23,18 @@ test('rotates deterministically through varied AOT mutation classes', () => {
     'append non-object AOT value',
     'edit existing AOT value'
   ];
-  const results = expected.map((_, seed) => fuzzOne5(seed, 1));
+  const results = expected.map((_, seed) => fuzzOne5(seed));
 
   expect(results.every(result => result.originalToml !== undefined && result.patchedToml !== undefined)).toBe(true);
   expect(results.map(result => result.mutationDescs?.[0]?.split(' at ')[0])).toEqual(expected);
   expect(results.every(result => result.status === 'ok')).toBe(true);
   expect(results.map(result => result.patchedToml)).toEqual(
-    expected.map((_, seed) => fuzzOne5(seed, 1).patchedToml)
+    expected.map((_, seed) => fuzzOne5(seed).patchedToml)
   );
 });
 
-test('fuzz5 seed 112 round-trips three varied AOT mutations', () => {
-  const result = fuzzOne5(112, 3);
+test.each(structureSeeds)('fuzz5 seed %d round-trips structure-first AOT edits', (seed) => {
+  const result = fuzzOne5(seed);
   expect(result.status, result.error).toBe('ok');
 });
 
-test.each(structureSeeds)('fuzz5 seed %d round-trips structure-first AOT edits', (seed) => {
-  const result = fuzzOne5(seed, 1);
-  expect(result.status, result.error).toBe('ok');
-});

@@ -284,4 +284,162 @@ name = "test"
       );
     });
   });
+
+  // One change at a time inside a [[table_array]] entry. Depth counts from the
+  // document root, so in `[[servers]]` the key `servers.ports` is at depth 1
+  // and `servers.ports.config` at depth 2, as stringify() counts them.
+  describe('single patch changes inside [[table_array]] entries', () => {
+    test('replacing a scalar in an entry with a nested object keeps it inline at the default', () => {
+      const existing = dedent`
+        [[servers]]
+        name = "alpha"
+        ports = 80
+      `;
+
+      const updated = parse(existing) as any;
+      updated.servers[0].ports = { number: 80, config: { mode: 'strict' } };
+
+      const result = patch(existing, updated);
+      expect(result).toEqual(dedent`
+        [[servers]]
+        name = "alpha"
+        ports = { number = 80, config = { mode = "strict" } }
+      `);
+      expect(parse(result)).toEqual(updated);
+    });
+
+    test('replacing a nested array of tables in an entry with an object writes it inline with inlineTableStart = 0', () => {
+      const existing = dedent`
+        [[servers]]
+        name = "alpha"
+
+        [[servers.ports]]
+        number = 80
+      `;
+
+      const updated = parse(existing) as any;
+      updated.servers[0].ports = { number: 8080, config: { mode: 'strict' } };
+
+      const result = patch(existing, updated, { inlineTableStart: 0 });
+      expect(result).toEqual(dedent`
+        [[servers]]
+        name = "alpha"
+        ports = { number = 8080, config = { mode = "strict" } }
+      `);
+      expect(parse(result)).toEqual(updated);
+    });
+
+    // patch() writes `limits = { cpu = { max = 2 } }` in the entry. The same
+    // change under a plain `[server]` table follows inlineTableStart.
+    test('adding a nested object to an entry writes a section for depth 1 with inlineTableStart = 2', () => {
+      const existing = dedent`
+        [[servers]]
+        name = "alpha"
+      `;
+
+      const updated = parse(existing) as any;
+      updated.servers[0].limits = { cpu: { max: 2 } };
+
+      const result = patch(existing, updated, { inlineTableStart: 2 });
+      expect(result).toEqual(dedent`
+        [[servers]]
+        name = "alpha"
+
+        [servers.limits]
+        cpu = { max = 2 }
+      `);
+      expect(parse(result)).toEqual(updated);
+    });
+
+    // patch() writes `config = { mode = "strict", limits = { max = 5 } }` in
+    // `[servers.ports]`.
+    test('adding a nested object under a sub-table of an entry writes a section for depth 2 with inlineTableStart = 3', () => {
+      const existing = dedent`
+        [[servers]]
+        name = "alpha"
+
+        [servers.ports]
+        number = 80
+      `;
+
+      const updated = parse(existing) as any;
+      updated.servers[0].ports.config = { mode: 'strict', limits: { max: 5 } };
+
+      const result = patch(existing, updated, { inlineTableStart: 3 });
+      expect(result).toEqual(dedent`
+        [[servers]]
+        name = "alpha"
+
+        [servers.ports]
+        number = 80
+
+        [servers.ports.config]
+        mode = "strict"
+        limits = { max = 5 }
+      `);
+      expect(parse(result)).toEqual(updated);
+    });
+
+    // patch() writes `ports = { number = 8080, config = { mode = "strict" } }`
+    // in the new entry.
+    test('appending an entry with nested objects writes a section for depth 1 with inlineTableStart = 2', () => {
+      const existing = dedent`
+        [[servers]]
+        name = "alpha"
+      `;
+
+      const updated = parse(existing) as any;
+      updated.servers.push({ name: 'beta', ports: { number: 8080, config: { mode: 'strict' } } });
+
+      const result = patch(existing, updated, { inlineTableStart: 2 });
+      expect(result).toEqual(dedent`
+        [[servers]]
+        name = "alpha"
+
+        [[servers]]
+        name = "beta"
+
+        [servers.ports]
+        number = 8080
+        config = { mode = "strict" }
+      `);
+      expect(parse(result)).toEqual(updated);
+    });
+  });
+
+  // The same as adding under a sub-table of an entry, outside any array of
+  // tables: `config` used to stay inline, and the new section goes right
+  // after `[server.ports]` rather than at the end of the document.
+  test('adding a nested object under a sub-table writes a section for depth 2 with inlineTableStart = 3', () => {
+    const existing = dedent`
+      [server]
+      name = "x"
+
+      [server.ports]
+      number = 80
+
+      [other]
+      x = 1
+    `;
+
+    const updated = parse(existing) as any;
+    updated.server.ports.config = { mode: 'strict', limits: { max: 5 } };
+
+    const result = patch(existing, updated, { inlineTableStart: 3 });
+    expect(result).toEqual(dedent`
+      [server]
+      name = "x"
+
+      [server.ports]
+      number = 80
+
+      [server.ports.config]
+      mode = "strict"
+      limits = { max = 5 }
+
+      [other]
+      x = 1
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
 });
