@@ -5252,9 +5252,9 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // patch() throws "Node not found at orders.0.lines.3". The scalar turns
-  // `orders` into an inline array, rebuilt as a whole, but the move of the
-  // nested `lines` entries is still applied to the old `[[orders.lines]]`.
+  // patch() used to throw "Node not found at orders.0.lines.3". The scalar
+  // turns `orders` into an inline array, rebuilt as a whole, but the move of
+  // the nested `lines` entries was still applied to the old `[[orders.lines]]`.
   // Reduced from fuzz7 seed 16610 (also fuzz7 seeds 52230, 79614 and 93182).
   test('appending a scalar to an array of tables while removing and inserting entries of a nested one', () => {
     const src = dedent`

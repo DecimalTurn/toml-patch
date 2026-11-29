@@ -28,7 +28,10 @@ const historicalSeeds = [
   // single edit of the whole array: patch() threw "Node not found", or
   // `Incompatible child type "String"` with a string appended to a nested
   // array of tables.
-  1145, 1894, 2630, 2881
+  1145, 1894, 2630, 2881,
+  // The same whole-array rebuild after a scalar is appended still applied the
+  // move of a nested array of tables in one of its entries ("Node not found").
+  16610, 52230, 79614, 93182
 ];
 
 test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
@@ -41,10 +44,6 @@ test.each(historicalSeeds)('historical fuzz7 seed %d still passes', (seed) => {
 // When a fix makes a seed pass, `test.fails` reports it: move the seed to
 // `historicalSeeds`.
 const knownFailures: { cause: string; seeds: number[] }[] = [
-  {
-    cause: 'appending a scalar to an array of tables while removing and inserting entries of a nested one',
-    seeds: [16610, 52230, 79614, 93182]
-  },
   {
     cause: 'inserting into a nested array of tables in a later entry, then removing the first entry and a nested entry',
     seeds: [99741]

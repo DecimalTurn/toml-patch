@@ -705,11 +705,12 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     if (elementChanges.length < 2) continue;
 
     // The Edit rebuilds the whole array from its updated value, so a Move of
-    // its entries is already covered. Left behind, it ran against the old
-    // entries with indexes that counted the merged Add ("Node not found",
-    // aot-general seed 887).
+    // its entries, or of anything nested in them, is already covered. Left
+    // behind, it ran against the old entries with indexes that counted the
+    // merged Add ("Node not found", aot-general seed 887, and fuzz7 seed
+    // 16610 for a nested array of tables).
     const entryMoves = changes.filter(c =>
-      !consumed.has(c) && isMove(c) && c.key === undefined && arraysEqual(c.path, prefix)
+      !consumed.has(c) && isMove(c) && arraysEqual(c.path.slice(0, prefix.length), prefix)
     );
     for (const change of [...elementChanges, ...entryMoves]) {
       consumed.add(change);
