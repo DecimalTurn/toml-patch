@@ -4704,15 +4704,18 @@ test('distilled regression for fuzz seed 17339', () => {
 // AOT harness with three mutations) and the `aot`, `aot-format` and
 // `aot-general` profiles. Each test is a readable reduction of one root cause;
 // `fuzz7.test.ts` and `fuzz-profiles.test.ts` replay the original seeds.
-// They assert only that the patch round-trips: once a fix lands, replace the
-// `.fails` and pin the exact output.
-describe('known failures from the array-of-tables fuzz sweep', () => {
+// Each asserts the exact TOML produced and that it round-trips. The expected
+// text is what patch() produces when the same edits are applied one at a time,
+// since each edit alone patches correctly (the header-only table case follows
+// the output written when no earlier entry shadows the key). Once a fix lands,
+// drop the `.fails`.
+describe('known failures from fuzz7 sweep', () => {
   // `servers[1].ports` exists only through its `[servers.ports.config]` header,
   // while `servers[0].ports` is an array of tables. Dropping the header and
   // writing `config` resolves `servers.ports` by key and lands in the first
   // entry's `[[servers.ports]]` instead.
   // Reduced from aot-general seed 3399 (also 2561 and 44 other aot-general seeds).
-  test.fails('replacing a header-only table in a later entry with a scalar, when an earlier entry has an array of tables under the same key', () => {
+  test('replacing a header-only table in a later entry with a scalar, when an earlier entry has an array of tables under the same key', () => {
     const src = dedent`
       [[servers]]
       name = "alpha"
@@ -4731,6 +4734,19 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.servers[1].ports.config = 'strict';
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers.ports]]
+      number = 80
+
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+      config = "strict"
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4757,6 +4773,12 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.servers.splice(0, 1);
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+      name = "beta"
+
+      [servers.ports]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4779,6 +4801,14 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.lines.splice(0, 0, { sku: 'cherry' });
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "cherry"
+
+      [[lines]]
+
+      [[lines]]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4798,6 +4828,14 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.lines.splice(2, 1);
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "cherry"
+
+      [[lines]]
+
+      [[lines]]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4819,6 +4857,9 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.lines.splice(0, 0, 'note');
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      lines = [ "note", {}, {}, {} ]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4845,6 +4886,15 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.orders.splice(0, 0, { id: 0 });
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[orders]]
+      id = 0
+
+      [[orders]]
+
+      [[orders]]
+      lines = [ {}, {}, "note" ]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4871,6 +4921,20 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.routes.splice(0, 1);
 
     const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+
+      [[routes]]
+      name = "new"
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4895,6 +4959,21 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.routes.splice(1, 0, { name: 'new', weight: 3 });
 
     const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[routes]]
+
+      [routes.args]
+      value = 1
+
+      [[routes]]
+      name = "new"
+      weight = 3
+
+      [[routes]]
+
+      [routes.args]
+      value = 2
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4924,6 +5003,16 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.groups.splice(1, 1);
 
     const result = patch(src, obj, { inlineTableStart: 2 });
+    expect(result).toEqual(dedent`
+      [[groups]]
+
+      [[groups]]
+
+      [[groups.route]]
+
+      [groups.route.args]
+      value = 1
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4947,6 +5036,17 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.lines.splice(3, 0, { sku: 'banana' });
 
     const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[lines]]
+      sku = "apple"
+
+      [[lines]]
+
+      [[lines]]
+
+      [[lines]]
+      sku = "banana"
+    `);
     expect(parse(result)).toEqual(obj);
   });
 
@@ -4970,6 +5070,16 @@ describe('known failures from the array-of-tables fuzz sweep', () => {
     obj.catalog[0].section.items.splice(1, 0, { sku: 'banana' });
 
     const result = patch(src, obj, { inlineTableStart: 0 });
+    expect(result).toEqual(dedent`
+      [[catalog]]
+
+      [[catalog.section.items]]
+
+      [[catalog.section.items]]
+      sku = "banana"
+
+      [[catalog.section.items]]
+    `);
     expect(parse(result)).toEqual(obj);
   });
 });
