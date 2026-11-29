@@ -5537,4 +5537,28 @@ describe('regressions from fuzz8 sweep', () => {
     `);
     expect(parse(result)).toEqual(obj);
   });
+
+  // patch() throws "Item not found in parent for replace". The diff reports
+  // a key that keeps its inline-table value under a new name as a Rename, and
+  // the writer looked for the key among the inline table's items instead of
+  // swapping the key itself. Renaming a key with a scalar value works. Fails
+  // on 3.3.2 too. Reduced from fuzz8 seed 735 (also fuzz8 seed 454).
+  test.fails('renaming a key whose value is an inline table', () => {
+    const src = dedent`
+      [server]
+      name = "alpha"
+      limits = { cpu = 2 }
+    `;
+
+    const obj = parse(src) as any;
+    obj.server = { name: 'alpha', quota: { cpu: 2 } };
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [server]
+      name = "alpha"
+      quota = { cpu = 2 }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
 });

@@ -27,3 +27,21 @@ test.each(historicalSeeds)('historical fuzz8 seed %d still passes', (seed) => {
   const result = fuzzOne8(seed);
   expect(result.status, result.error).toBe('ok');
 });
+
+// Seeds that failed in a sweep of seeds 0–999. Each group names its readable
+// reduction in the "regressions from fuzz8 sweep" block of patch.fuzz.test.ts.
+// When a fix makes a seed pass, `test.fails` reports it: move the seed to
+// `historicalSeeds`.
+const knownFailures: { cause: string; seeds: number[] }[] = [
+  {
+    cause: 'renaming a key whose value is an inline table throws "Item not found in parent for replace"',
+    seeds: [454, 735]
+  }
+];
+
+describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {
+  test.fails.each(seeds)('fuzz8 seed %d', (seed) => {
+    const result = fuzzOne8(seed);
+    expect(result.status, result.error).toBe('ok');
+  });
+});
