@@ -5256,7 +5256,7 @@ describe('regressions from fuzz7 sweep', () => {
   // `orders` into an inline array, rebuilt as a whole, but the move of the
   // nested `lines` entries is still applied to the old `[[orders.lines]]`.
   // Reduced from fuzz7 seed 16610 (also fuzz7 seeds 52230, 79614 and 93182).
-  test.fails('appending a scalar to an array of tables while removing and inserting entries of a nested one', () => {
+  test('appending a scalar to an array of tables while removing and inserting entries of a nested one', () => {
     const src = dedent`
       [[orders]]
 
