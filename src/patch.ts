@@ -2128,6 +2128,14 @@ function applyChanges(
         const addedEntryKey = isKeyValue(child)
           ? child
           : isInlineItem(child) && isKeyValue(child.item) ? child.item : undefined;
+        // A new `[[array]]` entry follows inlineTableStart for its objects
+        // like a new `[table]` does: under 2, `ports` in a pushed
+        // `{ name, ports = { … } }` is at depth 1 and becomes a
+        // `[servers.ports]` section right after the new entry.
+        const newEntrySections = format.inlineTableStart !== undefined && format.inlineTableStart > 0
+            && isDocument(parent) && isTableArray(child)
+          ? convertNestedInlineTablesToMultiline(child, original, format)
+          : [];
         // Check if we should convert nested inline tables to multiline tables
         if (format.inlineTableStart !== undefined && format.inlineTableStart > 0 && isDocument(parent) && isTable(child)) {
           const additionalTables = convertNestedInlineTablesToMultiline(child, original, format);
@@ -2231,6 +2239,10 @@ function applyChanges(
           }
           insert(original, parent, childToInsert, resolvedIndex, undefined, inlineHostItems);
           if (restoredKeySegments) restoredInsertContainers.add(parent);
+          let sectionIndex = (original.items as TreeNode[]).indexOf(childToInsert) + 1;
+          for (const table of newEntrySections) {
+            insert(original, original, table, sectionIndex++);
+          }
         }
       } else if (isInlineTable(parent)) {
         // Adding the first item back into an inline table emptied by
