@@ -2234,8 +2234,10 @@ test('changing an AOT nested table from an array to an inline object (seed 62163
   expect(result).toEqual(dedent`
     [[""]]
     w4 = "x"
-    Lpfz.value = 1
-    Lpfz.nested = true
+
+    ["".Lpfz]
+    value = 1
+    nested = true
   `);
 });
 
@@ -4866,8 +4868,8 @@ describe('known failures from fuzz7 sweep', () => {
 
   // Complement: the later entry has its own explicit `[servers.ports]`. The
   // diff again edits `servers[0]` in place, turning `[[servers.ports]]` into
-  // `{ number = 8080 }`, and that path flattens the table into a dotted
-  // `ports.number = 8080` row. The output round-trips but loses the
+  // `{ number = 8080 }`. That path used to flatten the table into a dotted
+  // `ports.number = 8080` row, which round-trips but loses the
   // `[servers.ports]` section that applying the edits one at a time keeps.
   test('deleting a sub-table of an explicit table in a later entry and removing the earlier entry keeps the section', () => {
     const src = dedent`

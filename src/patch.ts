@@ -4619,12 +4619,17 @@ function handleStructuralEdit(
             }
             continue;
           }
-          // An empty table has no rows to flatten, so flattening would drop
-          // the key: replacing `[[servers.ports]]` with `{}` lost `ports`
-          // (fuzz seed 2402). Keep it as a `[servers.ports]` section where
-          // the old sub-entries sat, separated by a blank line like any
-          // other section header.
-          if (!((item as Table).items as TreeNode[]).some(isKeyValue)) {
+          // Keep the table as a `[servers.ports]` section where the old
+          // sub-entries sat, separated by a blank line like any other section
+          // header, when:
+          // - it has no rows: flattening would drop the key, so replacing
+          //   `[[servers.ports]]` with `{}` lost `ports` (fuzz seed 2402);
+          // - it is the edited value itself and the old value was written as
+          //   sections: replacing `[[servers.ports]]` with `{ number = 8080 }`
+          //   keeps a section rather than becoming a dotted
+          //   `ports.number = 8080` row.
+          const replacesSection = removedIndex >= 0 && arraysEqual(tableKey, changedKey);
+          if (replacesSection || !((item as Table).items as TreeNode[]).some(isKeyValue)) {
             insertReplacementTableArray(
               original, item as Table, entryKey, sectionInsertIndex++, format, commentEligibleNodes, 2
             );
