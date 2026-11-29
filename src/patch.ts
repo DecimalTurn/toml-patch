@@ -582,11 +582,12 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     // indexed, not keyed: removing and inserting entries is an ordinary list
     // edit, and merging it into one Edit left any Move on the same array
     // pointing at indexes the dropped Add would have shifted ("Node not
-    // found", aot-seed 2909).
-    if (typeof last(change.path) === 'number') {
-      const firstEntry = tryFindByPath(original, parentPath.concat(0));
-      if (firstEntry && isTableArray(firstEntry)) continue;
-    }
+    // found", aot-seed 2909). The array isn't always found in `original` to
+    // check: when an outer entry was removed first, the path's indexes are
+    // already shifted and may lead to an entry where the key is a plain table
+    // (fuzz7 seed 212949). An index is never a key of an implicit table, so
+    // skip every one.
+    if (typeof last(change.path) === 'number') continue;
 
     // Likewise for keys of an array element: an inline table or a
     // `[[header]]` entry always has a node of its own, so a parent missing
