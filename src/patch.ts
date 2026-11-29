@@ -2292,19 +2292,31 @@ function applyChanges(
           insert(original, parent, child, undefined, undefined, inlineHostItems);
         }
       } else {
+        // The added key arrives wrapped in an InlineItem when the diffing
+        // document (inlineTableStart clamped to 1) wrote its parent inline,
+        // e.g. `config` under `[server.ports]`.
+        const addedTableKey = isInlineItem(child) && isKeyValue(child.item) ? child.item : undefined;
         // Check if we should convert inline tables to multiline tables when adding to existing tables
         if (format.inlineTableStart !== undefined && format.inlineTableStart > 0 && isKeyValue(child) && isInlineTable(child.value) && isTable(parent)) {
           // Calculate the depth of the inline table that would be created
           const baseTableKey = parent.key.item.value;
           const nestedTableKey = [...baseTableKey, ...child.key.value];
           const depth = calculateTableDepth(nestedTableKey);
-          
+
           // Convert to separate section only if depth is less than inlineTableStart
           if (depth < format.inlineTableStart) {
-            convertInlineTableToSeparateSection(child, parent, original, format);
+            convertInlineTableToSeparateSection(child, parent, original, format, nestedSectionInsertIndex(original, parent));
           } else {
             insert(original, parent, child);
           }
+        } else if (isTable(parent) && addedTableKey
+            && addedTableBecomesSection(addedTableKey, parent, change.path, format)) {
+          // The same conversion for a wrapped key: under inlineTableStart 3,
+          // `config` added under `[servers.ports]` or `[server.ports]` is at
+          // depth 2 and becomes `[….ports.config]`.
+          convertInlineTableToSeparateSection(
+            addedTableKey, parent, original, format, nestedSectionInsertIndex(original, parent)
+          );
         } else if (format.inlineTableStart === 0 && isKeyValue(child) && isInlineTable(child.value) && isDocument(parent)) {
           insert(original, parent, child, undefined, true);
         } else {

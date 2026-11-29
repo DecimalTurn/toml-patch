@@ -406,4 +406,40 @@ name = "test"
       expect(parse(result)).toEqual(updated);
     });
   });
+
+  // The same as adding under a sub-table of an entry, outside any array of
+  // tables: `config` used to stay inline, and the new section goes right
+  // after `[server.ports]` rather than at the end of the document.
+  test('adding a nested object under a sub-table writes a section for depth 2 with inlineTableStart = 3', () => {
+    const existing = dedent`
+      [server]
+      name = "x"
+
+      [server.ports]
+      number = 80
+
+      [other]
+      x = 1
+    `;
+
+    const updated = parse(existing) as any;
+    updated.server.ports.config = { mode: 'strict', limits: { max: 5 } };
+
+    const result = patch(existing, updated, { inlineTableStart: 3 });
+    expect(result).toEqual(dedent`
+      [server]
+      name = "x"
+
+      [server.ports]
+      number = 80
+
+      [server.ports.config]
+      mode = "strict"
+      limits = { max = 5 }
+
+      [other]
+      x = 1
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
 });
