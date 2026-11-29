@@ -353,7 +353,7 @@ name = "test"
 
     // patch() writes `config = { mode = "strict", limits = { max = 5 } }` in
     // `[servers.ports]`.
-    test.fails('adding a nested object under a sub-table of an entry writes a section for depth 2 with inlineTableStart = 3', () => {
+    test('adding a nested object under a sub-table of an entry writes a section for depth 2 with inlineTableStart = 3', () => {
       const existing = dedent`
         [[servers]]
         name = "alpha"
