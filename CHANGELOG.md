@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patching: removing an `[[array]]` entry while changing the keys of an entry in an `[[array]]` nested in a later entry now applies those changes. The old keys were kept and the new ones dropped. ([#345])
 - Patching: adding a scalar to an `[[array]]` along with other entries no longer writes the scalar twice in the resulting inline array. ([#345])
 - Patching: an object added to an `[[array]]` entry, in a new `[[array]]` entry, or under a sub-table such as `[servers.ports]` or `[server.ports]`, now follows `inlineTableStart`: it is written as a section when the option asks for one, instead of always inline, and the section stays right after its parent, inside the same `[[array]]` entry. ([#345])
-- Patching: adding a new array of tables at the root of a document (`items = [{ sku = "apple" }]`) no longer throws "Node not found". The entries are written as `[[items]]` sections at the end of the document.
-- Patching: when a key keeps its inline-table value under a new name (`limits = { cpu = 2 }` becomes `quota = { cpu = 2 }`), the key is renamed in place instead of throwing "Item not found in parent for replace". The same holds for a root key holding an array of inline tables, which threw "Node not found".
+- Patching: adding a new array of tables at the root of a document (`items = [{ sku = "apple" }]`) no longer throws "Node not found". The entries are written as `[[items]]` sections at the end of the document. ([#346])
+- Patching: when a key keeps its inline-table value under a new name (`limits = { cpu = 2 }` becomes `quota = { cpu = 2 }`), the key is renamed in place instead of throwing "Item not found in parent for replace". The same holds for a root key holding an array of inline tables, which threw "Node not found". ([#346])
 
 ## [3.3.4] - 2026-11-27
 
@@ -563,6 +563,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#342]: https://github.com/DecimalTurn/toml-patch/issues/342
 [#344]: https://github.com/DecimalTurn/toml-patch/pull/344
 [#345]: https://github.com/DecimalTurn/toml-patch/pull/345
+[#346]: https://github.com/DecimalTurn/toml-patch/pull/346
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
 [27a02a7]: https://github.com/DecimalTurn/toml-patch/commit/27a02a746533d82026fe6f1fb6771f8e1ba5ac27
