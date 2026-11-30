@@ -5628,10 +5628,12 @@ describe('regressions from fuzz8 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // The output is invalid TOML: the edited `cpu` value lands three lines below
-  // its `=`, inside the inline table, and the added `burst` goes first instead
-  // of last. Removing the first entry is what breaks it: the same edits
-  // without that removal patch correctly.
+  // The output used to be invalid TOML: the edited `cpu` value landed three
+  // lines below its `=`, inside the inline table, and the added `burst` went
+  // first instead of last. Once `servers[0]` is removed, `servers.1.limits`
+  // names the third entry's table, but the original `servers[1]` has no
+  // `limits`, so the key changes were merged into an Edit of the whole table
+  // as if it were implicit. The same edits without the removal worked.
   // Reduced from fuzz8 seed 45012 (also fuzz8 seed 458229).
   test('editing, removing and adding keys of an inline table in a later entry after removing the first entry', () => {
     const src = dedent`

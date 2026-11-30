@@ -636,9 +636,25 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     }
     (isRemove(change) ? group.removes : group.adds).push(change);
   }
+  // Arrays whose entries this patch adds or removes. A path through one of
+  // their indexes is in post-shift coordinates, so `original` can't say
+  // whether its parent exists: `servers.1.limits` names the third entry's
+  // inline table once `servers[0]` is removed, while the original `servers[1]`
+  // has no `limits`. Taking it for an implicit table merged its key changes
+  // into an Edit of the whole table, which wrote an edited value below its `=`
+  // (fuzz8 seed 45012).
+  const resizedArrays = changes
+    .filter(change => (isAdd(change) || isRemove(change)) && typeof last(change.path) === 'number')
+    .map(change => change.path.slice(0, -1));
+  const throughResizedArray = (path: Change['path']) => resizedArrays.some(arrayPath =>
+    path.length > arrayPath.length
+      && typeof path[arrayPath.length] === 'number'
+      && arraysEqual(path.slice(0, arrayPath.length), arrayPath)
+  );
   for (const group of groups.values()) {
     if (group.removes.length === 0 || group.adds.length === 0) continue;
     if (tryFindByPath(original, group.path)) continue; // parent still exists literally
+    if (throughResizedArray(group.path)) continue;
 
     group.removes.forEach(change => consumed.add(change));
     group.adds.forEach(change => consumed.add(change));

@@ -25,28 +25,13 @@ const historicalSeeds = [
   // parent for replace".
   454, 735,
   // Renaming an array of tables with several entries threw "Node not found".
-  486765
+  486765,
+  // Editing an inline table in a later entry after removing an entry wrote a
+  // value below its `=`.
+  45012, 458229
 ];
 
 test.each(historicalSeeds)('historical fuzz8 seed %d still passes', (seed) => {
   const result = fuzzOne8(seed);
   expect(result.status, result.error).toBe('ok');
-});
-
-// Seeds that failed in a sweep of seeds 0–999,999. Each group names its
-// readable reduction in the "regressions from fuzz8 sweep" block of
-// patch.fuzz.test.ts. When a fix makes a seed pass, `test.fails` reports it:
-// move the seed to `historicalSeeds`.
-const knownFailures: { cause: string; seeds: number[] }[] = [
-  {
-    cause: 'editing an inline table in a later entry after removing an entry writes a value below its "="',
-    seeds: [45012, 458229]
-  }
-];
-
-describe.each(knownFailures)('known failure: $cause', ({ seeds }) => {
-  test.fails.each(seeds)('fuzz8 seed %d', (seed) => {
-    const result = fuzzOne8(seed);
-    expect(result.status, result.error).toBe('ok');
-  });
 });
