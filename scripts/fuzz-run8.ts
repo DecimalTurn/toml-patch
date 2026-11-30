@@ -7,6 +7,7 @@
 // Stop at the first failure:
 //   npx -y tsx scripts/fuzz-run8.ts --seed 0 --to 9999 --fast-fail
 import { fuzzOne8 } from '../src/__tests__/fuzz-patch8';
+import { parseSeedRange } from './fuzz-seed-range';
 
 const args = process.argv.slice(2);
 const param = (name: string, fallback: number) => {
@@ -15,8 +16,7 @@ const param = (name: string, fallback: number) => {
 };
 const hasFlag = (name: string) => args.includes(`--${name}`);
 
-const seed = param('seed', 0);
-const to = param('to', seed);
+const { seed, to } = parseSeedRange(args);
 const progress = param('progress', 0);
 const fastFail = hasFlag('fast-fail');
 const failures: string[] = [];
