@@ -331,7 +331,8 @@ export function patchCst(
     updated_js,
     expandTableArrayAdds(
       diff(existing_js, updated_js, [], { updateOrder: format.updateOrder, orderSource: updated }),
-      updated_document
+      updated_document,
+      updated_js
     )
   ));
 
@@ -457,23 +458,36 @@ function compactSparseArrays(value: any): any {
  * not found" whenever a patch added a new array of tables (fuzz8 seed 102).
  * The Add handler already places a new `[[items]]` entry after the array's
  * earlier entries, or at the end of the document for the first one.
+ *
+ * The entry count comes from the updated value rather than from looking up
+ * each `[[items]]` entry, since each lookup scans the document from the start.
  */
-function expandTableArrayAdds(changes: Change[], updated: Document): Change[] {
+function expandTableArrayAdds(changes: Change[], updated: Document, updatedJs: unknown): Change[] {
   if (!changes.some(change => isAdd(change))) return changes;
   const expanded: Change[] = [];
   for (const change of changes) {
     const firstEntry = isAdd(change) && !tryFindByPath(updated, change.path)
       ? tryFindByPath(updated, change.path.concat(0))
       : undefined;
-    if (!firstEntry || !isTableArray(firstEntry)) {
+    const entries = firstEntry && isTableArray(firstEntry) ? valueAtPath(updatedJs, change.path) : undefined;
+    if (!Array.isArray(entries)) {
       expanded.push(change);
       continue;
     }
-    for (let index = 0; tryFindByPath(updated, change.path.concat(index)); index++) {
+    for (let index = 0; index < entries.length; index++) {
       expanded.push({ ...change, path: change.path.concat(index) });
     }
   }
   return expanded;
+}
+
+function valueAtPath(value: unknown, path: Path): unknown {
+  let current = value;
+  for (const segment of path) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string | number, unknown>)[segment];
+  }
+  return current;
 }
 
 function reorder(changes: Change[]): Change[] {
