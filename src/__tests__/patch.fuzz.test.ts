@@ -5562,4 +5562,73 @@ describe('regressions from fuzz8 sweep', () => {
     `);
     expect(parse(result)).toEqual(obj);
   });
+
+  // patch() throws "Node not found at items". The diff reports the array as
+  // renamed, but the rename only handles a key with a node of its own or a
+  // single `[a.b]`-style section, and an array of tables with two entries has
+  // neither. A one-entry array renames fine. Fails on 3.3.2 too.
+  // Reduced from fuzz8 seed 486765.
+  test.fails('renaming an array of tables with several entries', () => {
+    const src = dedent`
+      name = "x"
+
+      [[items]]
+      sku = "a"
+
+      [items.price]
+      usd = 1
+
+      [[items]]
+      sku = "b"
+    `;
+
+    const obj = parse(src) as any;
+    obj.products = obj.items;
+    delete obj.items;
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      name = "x"
+
+      [[products]]
+      sku = "a"
+
+      [products.price]
+      usd = 1
+
+      [[products]]
+      sku = "b"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The output is invalid TOML: the edited `cpu` value lands three lines below
+  // its `=`, inside the inline table, and the added `burst` goes first instead
+  // of last. Removing the first entry is what breaks it: the same edits
+  // without that removal patch correctly.
+  // Reduced from fuzz8 seed 45012 (also fuzz8 seed 458229).
+  test.fails('editing, removing and adding keys of an inline table in a later entry after removing the first entry', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers]]
+
+      [[servers]]
+      limits = { cpu = 1, mode = "strict" }
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers.splice(0, 1);
+    obj.servers[1].limits = { burst: true, cpu: 2 };
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+
+      [[servers]]
+      limits = { cpu = 2, burst = true }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
 });
