@@ -329,7 +329,11 @@ export function patchCst(
   const changes = reorder(coalesceStructuralReplacements(
     existing_document,
     updated_js,
-    diff(existing_js, updated_js, [], { updateOrder: format.updateOrder, orderSource: updated })
+    expandTableArrayAdds(
+      diff(existing_js, updated_js, [], { updateOrder: format.updateOrder, orderSource: updated }),
+      updated_document,
+      updated_js
+    )
   ));
 
   if (changes.length === 0) {
@@ -444,6 +448,46 @@ function compactSparseArrays(value: any): any {
     }
   }
   return normalized;
+}
+
+/**
+ * Splits the Add of a whole array of tables into one Add per entry.
+ *
+ * In the updated document an array of tables has no node of its own, only
+ * its `[[items]]` entries, so the Add handler's lookup of `items` threw "Node
+ * not found" whenever a patch added a new array of tables (fuzz8 seed 102).
+ * The Add handler already places a new `[[items]]` entry after the array's
+ * earlier entries, or at the end of the document for the first one.
+ *
+ * The entry count comes from the updated value rather than from looking up
+ * each `[[items]]` entry, since each lookup scans the document from the start.
+ */
+function expandTableArrayAdds(changes: Change[], updated: Document, updatedJs: unknown): Change[] {
+  if (!changes.some(change => isAdd(change))) return changes;
+  const expanded: Change[] = [];
+  for (const change of changes) {
+    const firstEntry = isAdd(change) && !tryFindByPath(updated, change.path)
+      ? tryFindByPath(updated, change.path.concat(0))
+      : undefined;
+    const entries = firstEntry && isTableArray(firstEntry) ? valueAtPath(updatedJs, change.path) : undefined;
+    if (!Array.isArray(entries)) {
+      expanded.push(change);
+      continue;
+    }
+    for (let index = 0; index < entries.length; index++) {
+      expanded.push({ ...change, path: change.path.concat(index) });
+    }
+  }
+  return expanded;
+}
+
+function valueAtPath(value: unknown, path: Path): unknown {
+  let current = value;
+  for (const segment of path) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string | number, unknown>)[segment];
+  }
+  return current;
 }
 
 function reorder(changes: Change[]): Change[] {
@@ -606,9 +650,25 @@ function coalesceStructuralReplacements(original: Document, updated_js: any, cha
     }
     (isRemove(change) ? group.removes : group.adds).push(change);
   }
+  // Arrays whose entries this patch adds or removes. A path through one of
+  // their indexes is in post-shift coordinates, so `original` can't say
+  // whether its parent exists: `servers.1.limits` names the third entry's
+  // inline table once `servers[0]` is removed, while the original `servers[1]`
+  // has no `limits`. Taking it for an implicit table merged its key changes
+  // into an Edit of the whole table, which wrote an edited value below its `=`
+  // (fuzz8 seed 45012).
+  const resizedArrays = changes
+    .filter(change => (isAdd(change) || isRemove(change)) && typeof last(change.path) === 'number')
+    .map(change => change.path.slice(0, -1));
+  const throughResizedArray = (path: Change['path']) => resizedArrays.some(arrayPath =>
+    path.length > arrayPath.length
+      && typeof path[arrayPath.length] === 'number'
+      && arraysEqual(path.slice(0, arrayPath.length), arrayPath)
+  );
   for (const group of groups.values()) {
     if (group.removes.length === 0 || group.adds.length === 0) continue;
     if (tryFindByPath(original, group.path)) continue; // parent still exists literally
+    if (throughResizedArray(group.path)) continue;
 
     group.removes.forEach(change => consumed.add(change));
     group.adds.forEach(change => consumed.add(change));
@@ -804,6 +864,36 @@ function preserveDottedKeySpacing(key: Key, styleRaw: string): void {
     return `${raw}${separator}${part}`;
   }, '');
   key.loc.end.column = key.loc.start.column + key.raw.length;
+}
+
+/**
+ * Renames one segment of a section header's key, as in `[a.b]` → `[x.b]`.
+ *
+ * The renamed key goes through `replace()`, which shifts the header's closing
+ * bracket and anything after it on the line by the change in width. Editing
+ * the key in place left a trailing comment at its old column, so a longer key
+ * pushed it onto a line of its own.
+ */
+function renameSectionKeySegment(
+  original: Document,
+  section: Table | TableArray,
+  segmentIndex: number,
+  to: string,
+  escapeSequenceUpperCase: boolean | undefined
+): void {
+  const holder = section.key;
+  const key = holder.item;
+  const value = key.value.slice();
+  value[segmentIndex] = to;
+  const renamed: Key = {
+    ...key,
+    value,
+    raw: preserveEscapedKeyRaw(key.raw, value, escapeSequenceUpperCase),
+    loc: { start: { ...key.loc.start }, end: { ...key.loc.end } },
+  };
+  preserveDottedKeySpacing(renamed, key.raw);
+  renamed.loc.end.column = renamed.loc.start.column + renamed.raw.length;
+  replace(original, holder, key, renamed);
 }
 
 function findDottedKeyStyle(root: Document, prefix: string[]): KeyValue | undefined {
@@ -4203,38 +4293,49 @@ function applyChanges(
       // [a.b] → [x.b]), the source path ["a"] does not match the table's full key
       // ["a","b"].  Fall back to a key-prefix search so rename can update just the
       // matching segment in place.
+      //
+      // An array of tables has no node of its own either: renaming `items` means
+      // renaming the segment in every `[[items]]` header and every `[items.price]`
+      // section under them. With several sections that only applies to a path
+      // without array indexes, where every section found belongs to the renamed
+      // key (fuzz8 seed 486765).
       if (!parent) {
         const prefixNodes = findDocumentItemsByKeyPrefix(original, sourcePath);
-        if (prefixNodes.length === 1 && (isTable(prefixNodes[0]) || isTableArray(prefixNodes[0]))) {
-          const node = prefixNodes[0] as Table | TableArray;
-          const keyHolder = node.key;
-          const key = hasItem(keyHolder) ? keyHolder.item : keyHolder;
-          const segmentIndex = sourcePath.length - 1;
-          const originalRaw = key.raw;
-          key.value[segmentIndex] = change.to;
-          key.raw = preserveEscapedKeyRaw(key.raw, key.value, format.escapeSequenceUpperCase);
-          preserveDottedKeySpacing(key, originalRaw);
-          key.loc.end.column = key.loc.start.column + key.raw.length;
+        const renamesSections = prefixNodes.length > 0
+          && prefixNodes.every(node => isTable(node) || isTableArray(node))
+          && (prefixNodes.length === 1 || sourcePath.every(segment => typeof segment === 'string'));
+        if (renamesSections) {
+          for (const node of prefixNodes as (Table | TableArray)[]) {
+            renameSectionKeySegment(original, node, sourcePath.length - 1, change.to, format.escapeSequenceUpperCase);
+          }
           return; // skip the rest of rename logic for this change
         }
       }
 
       if (!parent) parent = findByPath(original, sourcePath) as KeyValue | Table | TableArray | InlineItem<KeyValue>;
-      let replacement = findByPath(updated, change.path.concat(change.to)) as
-        | KeyValue
-        | Table
-        | TableArray
-        | InlineItem<KeyValue>;
-
       if (hasItem(parent)) parent = parent.item;
-      if (hasItem(replacement)) replacement = replacement.item;
 
       // A KeyValue holds its Key directly, while a [table]/[[array]] wraps it in a
       // TableKey/TableArrayKey. Reach the inner Key either way — reading `.key.value` off a
       // section gives undefined, which used to make preserveEscapedKeyRaw throw on `.map`.
       const parentHolder = parent.key;
-      const replacementHolder = replacement.key;
       const parentKey = hasItem(parentHolder) ? parentHolder.item : parentHolder;
+
+      // The rename only swaps the key, so a key-value needs nothing from the updated
+      // document but the new name. It may not even have a node there: an array of inline
+      // tables is rendered as `[[renamed]]` sections, which have no node at `renamed`
+      // itself, and the lookup threw "Node not found at renamed".
+      const replacementNode = tryFindByPath(updated, change.path.concat(change.to));
+      let replacement = (replacementNode ?? (isKeyValue(parent)
+        ? { ...parent, key: generateKey(parentKey.value.slice(0, -1).concat(change.to), format.escapeSequenceUpperCase) }
+        : findByPath(updated, change.path.concat(change.to)))) as
+        | KeyValue
+        | Table
+        | TableArray
+        | InlineItem<KeyValue>;
+      if (hasItem(replacement)) replacement = replacement.item;
+
+      const replacementHolder = replacement.key;
       const replacementKey = hasItem(replacementHolder) ? replacementHolder.item : replacementHolder;
 
       // Both sides must describe the same shape of key. parseJS can render the replacement
@@ -4251,12 +4352,7 @@ function applyChanges(
         if ((isTable(parent) || isTableArray(parent)) &&
             isKeyValue(replacement) &&
             arraysEqual(parentKey.value.slice(0, fullSourcePath.length), fullSourcePath)) {
-          const segmentIndex = fullSourcePath.length - 1;
-          const originalRaw = parentKey.raw;
-          parentKey.value[segmentIndex] = change.to;
-          parentKey.raw = preserveEscapedKeyRaw(parentKey.raw, parentKey.value, format.escapeSequenceUpperCase);
-          preserveDottedKeySpacing(parentKey, originalRaw);
-          parentKey.loc.end.column = parentKey.loc.start.column + parentKey.raw.length;
+          renameSectionKeySegment(original, parent, fullSourcePath.length - 1, change.to, format.escapeSequenceUpperCase);
           return;
         }
 

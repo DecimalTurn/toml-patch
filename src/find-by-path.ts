@@ -1,5 +1,5 @@
 import { TreeNode, isKeyValue, isTable, isTableArray, isDocument, hasItems, isInlineItem, Document, Table, TableArray, Block } from './cst';
-import { arraysEqual, stableStringify } from './utils';
+import { arraysEqual } from './utils';
 
 export type Path = Array<string | number>;
 
@@ -34,7 +34,7 @@ export default function findByPath(node: TreeNode, path: Path): TreeNode {
         } else if (isTableArray(item)) {
           key = item.key.item.value;
 
-          const key_string = stableStringify(key);
+          const key_string = JSON.stringify(key);
           if (!indexes[key_string]) {
             indexes[key_string] = 0;
           }
@@ -165,7 +165,7 @@ function findByPathInAotScope(
         arraysEqual(fullKey.slice(0, entryKey.length), entryKey)
       ) {
         const relativeKey = fullKey.slice(entryKey.length);
-        const key_string = stableStringify(relativeKey);
+        const key_string = JSON.stringify(relativeKey);
         if (!indexes[key_string]) indexes[key_string] = 0;
         const array_index = indexes[key_string]++;
         key = (relativeKey as Path).concat(array_index);

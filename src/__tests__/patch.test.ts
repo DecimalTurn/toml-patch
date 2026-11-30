@@ -13688,12 +13688,11 @@ describe('escape sequence case', () => {
 
 // A rename is inferred when one key disappears and another key appears holding an
 // equal value. The rename edits the key in place and never rebuilds the value, so the
-// value's shape should not matter. Primitives and arrays of primitives already work. These
-// container values all throw while the replacement key is resolved, which aborts the
-// whole patch instead of renaming the key. Each test is marked `.fails` until fixed.
+// value's shape should not matter. Primitives and arrays of primitives already work.
+// Inline-table values used to throw "Item not found in parent for replace": the writer
+// looked for the key among the inline table's items instead of swapping the key itself.
 describe('renaming a key whose value is a container', () => {
-  test.fails('renames a key holding a single-line inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a single-line inline table', () => {
     const source = 'holder = { a = 1 }\n';
     const result = patch(source, { renamed: { a: 1 } });
 
@@ -13701,8 +13700,7 @@ describe('renaming a key whose value is a container', () => {
     expect(result).toBe('renamed = { a = 1 }\n');
   });
 
-  test.fails('renames a key holding a multi-line inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a multi-line inline table', () => {
     const source = dedent`
       holder = {
         a = 1,
@@ -13720,8 +13718,7 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames a key holding a nested inline table', () => {
-    // Throws: Item not found in parent for replace
+  test('renames a key holding a nested inline table', () => {
     const source = 'holder = { inner = { a = 1 } }\n';
     const result = patch(source, { renamed: { inner: { a: 1 } } });
 
@@ -13729,8 +13726,7 @@ describe('renaming a key whose value is a container', () => {
     expect(result).toBe('renamed = { inner = { a = 1 } }\n');
   });
 
-  test.fails('renames an inline-table-valued row inside a section', () => {
-    // Throws: Item not found in parent for replace
+  test('renames an inline-table-valued row inside a section', () => {
     const source = dedent`
       [t]
       holder = { a = 1 }
@@ -13744,8 +13740,7 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames an inline-table-valued row inside an array of tables', () => {
-    // Throws: Item not found in parent for replace
+  test('renames an inline-table-valued row inside an array of tables', () => {
     const source = dedent`
       [[t]]
       holder = { a = 1 }
@@ -13759,15 +13754,104 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames a key holding an array of inline tables', () => {
-    // Throws: Node not found at renamed
-    // A rename inside a section already works, so the root-level key is the
-    // specific gap here. The inline array is preserved, it is not rewritten as
-    // [[renamed]] sections.
+  test('renames a key holding an array of inline tables', () => {
+    // Used to throw "Node not found at renamed": the updated document holds the
+    // array as [[renamed]] sections, which have no node at `renamed`, and the
+    // rename only needs the new key anyway. A rename inside a section already
+    // worked. The inline array is preserved, it is not rewritten as [[renamed]]
+    // sections.
     const source = 'holder = [{ a = 1 }, { a = 2 }]\n';
     const result = patch(source, { renamed: [{ a: 1 }, { a: 2 }] });
 
     expect(parse(result)).toEqual({ renamed: [{ a: 1 }, { a: 2 }] });
     expect(result).toBe('renamed = [{ a = 1 }, { a = 2 }]\n');
+  });
+});
+
+describe('renaming a section header keeps its trailing comment', () => {
+  // The rename used to edit the header's key in place, which left a trailing
+  // comment at its old column: a longer key pushed the comment onto an indented
+  // line of its own, and the blank line before the next section was lost.
+
+  test('renames every [[entry]] of an array of tables, with its sub-tables', () => {
+    const source = dedent`
+      [[server]] # primary
+      host = "alpha"
+      [server.limits] # per host
+      cpu = 2
+
+      [[server]] # backup
+      host = "beta"
+    ` + '\n';
+    const updated = { backend: [{ host: 'alpha', limits: { cpu: 2 } }, { host: 'beta' }] };
+    const result = patch(source, updated);
+
+    expect(parse(result)).toEqual(updated);
+    expect(result).toBe(dedent`
+      [[backend]] # primary
+      host = "alpha"
+      [backend.limits] # per host
+      cpu = 2
+
+      [[backend]] # backup
+      host = "beta"
+    ` + '\n');
+  });
+
+  test('renames the shared prefix of several [a.b] sections', () => {
+    const source = dedent`
+      [db.primary] # main
+      port = 5432
+
+      [db.replica] # read only
+      port = 5433
+    ` + '\n';
+    const updated = { database: { primary: { port: 5432 }, replica: { port: 5433 } } };
+    const result = patch(source, updated);
+
+    expect(parse(result)).toEqual(updated);
+    expect(result).toBe(dedent`
+      [database.primary] # main
+      port = 5432
+
+      [database.replica] # read only
+      port = 5433
+    ` + '\n');
+  });
+
+  test('renames the last segment of a dotted section header', () => {
+    const source = dedent`
+      [server.cpu] # cores
+      count = 4
+    ` + '\n';
+    const updated = { server: { processors: { count: 4 } } };
+    const result = patch(source, updated);
+
+    expect(parse(result)).toEqual(updated);
+    expect(result).toBe(dedent`
+      [server.processors] # cores
+      count = 4
+    ` + '\n');
+  });
+
+  test('a shorter key pulls the comment back with it', () => {
+    const source = dedent`
+      [database.primary] # main
+      port = 5432
+
+      [database.replica] # read only
+      port = 5433
+    ` + '\n';
+    const updated = { db: { primary: { port: 5432 }, replica: { port: 5433 } } };
+    const result = patch(source, updated);
+
+    expect(parse(result)).toEqual(updated);
+    expect(result).toBe(dedent`
+      [db.primary] # main
+      port = 5432
+
+      [db.replica] # read only
+      port = 5433
+    ` + '\n');
   });
 });

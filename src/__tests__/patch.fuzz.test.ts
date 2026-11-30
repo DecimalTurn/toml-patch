@@ -5505,3 +5505,158 @@ describe('regressions from fuzz7 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 });
+
+describe('regressions from fuzz8 sweep', () => {
+  // patch() used to throw "Node not found at items": the Add for the new key
+  // looked `items` up in the updated document, where an array of tables has
+  // no node of its own, only its `[[items]]` entries. Failed on 3.3.2 too.
+  // Reduced from fuzz8 seed 102 (and most failures of seeds 0–999).
+  test('adding an array of tables at the root', () => {
+    const src = dedent`
+      name = "alpha"
+
+      [settings]
+      mode = "strict"
+    `;
+
+    const obj = parse(src) as any;
+    obj.items = [{ sku: 'apple' }, { sku: 'banana' }];
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      name = "alpha"
+
+      [settings]
+      mode = "strict"
+
+      [[items]]
+      sku = "apple"
+
+      [[items]]
+      sku = "banana"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw "Item not found in parent for replace". The diff
+  // reports a key that keeps its inline-table value under a new name as a
+  // Rename, and the writer looked for the key among the inline table's items
+  // instead of swapping the key itself. Renaming a key with a scalar value
+  // worked. Failed on 3.3.2 too. Reduced from fuzz8 seed 735 (also fuzz8 seed
+  // 454).
+  test('renaming a key whose value is an inline table', () => {
+    const src = dedent`
+      [server]
+      name = "alpha"
+      limits = { cpu = 2 }
+    `;
+
+    const obj = parse(src) as any;
+    obj.server = { name: 'alpha', quota: { cpu: 2 } };
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [server]
+      name = "alpha"
+      quota = { cpu = 2 }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // patch() used to throw "Node not found at items". The diff reports the
+  // array as renamed, but the rename only handled a key with a node of its own
+  // or a single `[a.b]`-style section, and an array of tables with two entries
+  // has neither. A one-entry array renamed fine. Failed on 3.3.2 too.
+  // Reduced from fuzz8 seed 486765.
+  test('renaming an array of tables with several entries', () => {
+    const src = dedent`
+      name = "x"
+
+      [[items]]
+      sku = "a"
+
+      [items.price]
+      usd = 1
+
+      [[items]]
+      sku = "b"
+    `;
+
+    const obj = parse(src) as any;
+    obj.products = obj.items;
+    delete obj.items;
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      name = "x"
+
+      [[products]]
+      sku = "a"
+
+      [products.price]
+      usd = 1
+
+      [[products]]
+      sku = "b"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement: a table defined only by two sub-table headers has no node of
+  // its own either, and renaming it threw the same way.
+  test('renaming a table defined only by several sub-table headers', () => {
+    const src = dedent`
+      [server.limits]
+      cpu = 1
+
+      [server.ports]
+      http = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.host = obj.server;
+    delete obj.server;
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [host.limits]
+      cpu = 1
+
+      [host.ports]
+      http = 80
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // The output used to be invalid TOML: the edited `cpu` value landed three
+  // lines below its `=`, inside the inline table, and the added `burst` went
+  // first instead of last. Once `servers[0]` is removed, `servers.1.limits`
+  // names the third entry's table, but the original `servers[1]` has no
+  // `limits`, so the key changes were merged into an Edit of the whole table
+  // as if it were implicit. The same edits without the removal worked.
+  // Reduced from fuzz8 seed 45012 (also fuzz8 seed 458229).
+  test('editing, removing and adding keys of an inline table in a later entry after removing the first entry', () => {
+    const src = dedent`
+      [[servers]]
+      name = "alpha"
+
+      [[servers]]
+
+      [[servers]]
+      limits = { cpu = 1, mode = "strict" }
+    `;
+
+    const obj = parse(src) as any;
+    obj.servers.splice(0, 1);
+    obj.servers[1].limits = { burst: true, cpu: 2 };
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [[servers]]
+
+      [[servers]]
+      limits = { cpu = 2, burst = true }
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+});

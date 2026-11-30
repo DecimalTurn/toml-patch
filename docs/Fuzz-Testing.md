@@ -39,7 +39,8 @@ format options. Variant 5 uses its own structure-first generator because the
 general randomizer rarely creates the AOT ownership layouts it targets.
 
 Each variant defines how many mutations a seed applies: three for variants 1
-through 4 and 7, one for variants 5 and 6. The runners and `pnpm run fuzzN`
+through 4 and 7, one for variants 5 and 6. Variant 8 replaces the whole
+document once per seed. The runners and `pnpm run fuzzN`
 use that count, so a seed number and a variant number identify one run. Pass
 `--mutations N` to a runner only to override it while investigating a seed.
 
@@ -153,6 +154,32 @@ use that count, so a seed number and a variant number identify one run. Pass
 - **Coverage boundary:** The same as variant 5. A failure is harder to
   attribute to one edit; distill it before investigating.
 
+### Variant 8: whole-document replacement with Faker data
+
+- **Implementation:** `src/__tests__/fuzz-patch8.ts`
+- **Runner:** `scripts/fuzz-run8.ts`, `pnpm run fuzz8`
+- **Purpose:** Generates two unrelated documents `a` and `b` with
+  [Faker](https://fakerjs.dev/), writes `a` with `stringify()` and patches it
+  with `b`. The usual checks apply: the patched output must parse back to `b`,
+  and smol-toml must read it the same way.
+- **Why it exists:** The other variants apply a few targeted edits to one
+  document. Patching with a second, unrelated document makes one patch add,
+  remove, replace and retype values across the whole document, much like a
+  caller who rebuilds their data from scratch. Both documents draw their keys
+  from one small pool per seed, so they share enough keys for the diff to pair
+  values rather than replace everything. A pool sometimes includes a key that
+  needs quoting, such as `a.b` or `first name`.
+- **Values:** strings (names, emails, sentences, multiline lines, random
+  characters, empty), integers, floats, booleans, dates, nested tables, arrays
+  of scalars, mixed arrays, arrays of tables and nested arrays, up to four
+  levels deep. Both documents are read back from `stringify()` output, so they
+  only hold values TOML can represent. A document that `stringify()` cannot
+  write and read back fails the seed with status `error`.
+- **Coverage boundary:** The source is always `stringify()` output, so it has
+  no comments and only the default layout. A failure involves the whole
+  document; reduce it before investigating. Seeds are deterministic: Faker is
+  seeded per run and uses a fixed reference date.
+
 ### Patch-lite fuzzing
 
 - **Implementation:** `src/__tests__/fuzz-patch-lite.ts`
@@ -171,7 +198,8 @@ use that count, so a seed number and a variant number identify one run. Pass
 Use variant 1 for broad general coverage, variant 2 for dotted-key spacing,
 variant 3 for layout and multiline behavior, variant 4 for date and format
 precision, variant 5 for AOT ownership boundaries, variant 6 for structural
-deletion and replacement and variant 7 for combined AOT edits. A future variant should
+deletion and replacement, variant 7 for combined AOT edits and variant 8 for
+replacing a whole document with an unrelated one. A future variant should
 prefer composing a new structure generator or mutation strategy with the
 shared format-aware harness rather than silently replacing another variant's
 coverage. In particular, variant 5 is an AOT topology mode, not a replacement

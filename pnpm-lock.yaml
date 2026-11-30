@@ -182,6 +182,9 @@ importers:
       '@decimalturn/toml-patch':
         specifier: npm:@decimalturn/toml-patch@3.3.2
         version: 3.3.2
+      '@faker-js/faker':
+        specifier: ^10.6.0
+        version: 10.6.0
       '@js-temporal/polyfill':
         specifier: ^0.5.1
         version: 0.5.1
@@ -251,6 +254,10 @@ packages:
 
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
+
+  '@faker-js/faker@10.6.0':
+    resolution: {integrity: sha512-3RQHgEtvL1Frl/d1cSreo7qhJ3Gk1OdNUai/CtZ8G+wYeRQnJih3s9xJ9/kgYekPQRdwgh0HXRPqMlzWGwivIQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || ^23.5.0 || >=24.0.0, npm: '>=10'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -1394,6 +1401,8 @@ snapshots:
     dependencies:
       tslib: 2.9.1
     optional: true
+
+  '@faker-js/faker@10.6.0': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 

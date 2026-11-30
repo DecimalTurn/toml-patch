@@ -155,8 +155,11 @@ export function replace(root: Root, parent: TreeNode, existing: TreeNode, replac
 
     // This next case is a special case for Inline-Table item
     // however due to the fact that both replacement of the whole Inline-Table and Inline-Table element will have the same parent,
-    // we need to make sure it's not an Inline-Table 
-  } else if (isKeyValue(parent) && isInlineTable(parent.value) && !isInlineTable(existing)) {
+    // we need to make sure it's not an Inline-Table.
+    // Nor the key-value's own key: renaming a key whose value is an inline
+    // table replaces the Key, which the key-value branch below handles
+    // (fuzz8 seed 735).
+  } else if (isKeyValue(parent) && isInlineTable(parent.value) && !isInlineTable(existing) && existing !== parent.key) {
     
     const index = parent.value.items.indexOf(existing as InlineTableItem);
     if (index < 0) {

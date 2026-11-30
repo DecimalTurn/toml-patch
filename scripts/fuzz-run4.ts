@@ -7,6 +7,7 @@
 // Stop at the first failure:
 //   npx -y tsx scripts/fuzz-run4.ts --seed 0 --to 100000 --fast-fail
 import { fuzzOne4 } from '../src/__tests__/fuzz-patch4';
+import { parseSeedRange } from './fuzz-seed-range';
 
 const args = process.argv.slice(2);
 const param = (name: string, def: number) => {
@@ -15,8 +16,7 @@ const param = (name: string, def: number) => {
 };
 const hasFlag = (name: string) => args.includes(`--${name}`);
 
-const seed = param('seed', 0);
-const to = param('to', seed);
+const { seed, to } = parseSeedRange(args);
 // Each variant defines its mutation count; --mutations N overrides it.
 const mutations = args.includes('--mutations') ? param('mutations', 0) : undefined;
 const fastFail = hasFlag('fast-fail');
