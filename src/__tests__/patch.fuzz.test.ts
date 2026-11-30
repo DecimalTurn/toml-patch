@@ -5568,7 +5568,7 @@ describe('regressions from fuzz8 sweep', () => {
   // single `[a.b]`-style section, and an array of tables with two entries has
   // neither. A one-entry array renames fine. Fails on 3.3.2 too.
   // Reduced from fuzz8 seed 486765.
-  test.fails('renaming an array of tables with several entries', () => {
+  test('renaming an array of tables with several entries', () => {
     const src = dedent`
       name = "x"
 
