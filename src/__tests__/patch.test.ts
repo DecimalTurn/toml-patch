@@ -13756,7 +13756,7 @@ describe('renaming a key whose value is a container', () => {
     ` + '\n');
   });
 
-  test.fails('renames a key holding an array of inline tables', () => {
+  test('renames a key holding an array of inline tables', () => {
     // Throws: Node not found at renamed
     // A rename inside a section already works, so the root-level key is the
     // specific gap here. The inline array is preserved, it is not rewritten as
