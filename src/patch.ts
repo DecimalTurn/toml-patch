@@ -4250,21 +4250,29 @@ function applyChanges(
       }
 
       if (!parent) parent = findByPath(original, sourcePath) as KeyValue | Table | TableArray | InlineItem<KeyValue>;
-      let replacement = findByPath(updated, change.path.concat(change.to)) as
-        | KeyValue
-        | Table
-        | TableArray
-        | InlineItem<KeyValue>;
-
       if (hasItem(parent)) parent = parent.item;
-      if (hasItem(replacement)) replacement = replacement.item;
 
       // A KeyValue holds its Key directly, while a [table]/[[array]] wraps it in a
       // TableKey/TableArrayKey. Reach the inner Key either way — reading `.key.value` off a
       // section gives undefined, which used to make preserveEscapedKeyRaw throw on `.map`.
       const parentHolder = parent.key;
-      const replacementHolder = replacement.key;
       const parentKey = hasItem(parentHolder) ? parentHolder.item : parentHolder;
+
+      // The rename only swaps the key, so a key-value needs nothing from the updated
+      // document but the new name. It may not even have a node there: an array of inline
+      // tables is rendered as `[[renamed]]` sections, which have no node at `renamed`
+      // itself, and the lookup threw "Node not found at renamed".
+      const replacementNode = tryFindByPath(updated, change.path.concat(change.to));
+      let replacement = (replacementNode ?? (isKeyValue(parent)
+        ? { ...parent, key: generateKey(parentKey.value.slice(0, -1).concat(change.to), format.escapeSequenceUpperCase) }
+        : findByPath(updated, change.path.concat(change.to)))) as
+        | KeyValue
+        | Table
+        | TableArray
+        | InlineItem<KeyValue>;
+      if (hasItem(replacement)) replacement = replacement.item;
+
+      const replacementHolder = replacement.key;
       const replacementKey = hasItem(replacementHolder) ? replacementHolder.item : replacementHolder;
 
       // Both sides must describe the same shape of key. parseJS can render the replacement

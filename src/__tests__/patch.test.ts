@@ -13691,8 +13691,6 @@ describe('escape sequence case', () => {
 // value's shape should not matter. Primitives and arrays of primitives already work.
 // Inline-table values used to throw "Item not found in parent for replace": the writer
 // looked for the key among the inline table's items instead of swapping the key itself.
-// A test marked `.fails` still throws while the replacement key is resolved, which
-// aborts the whole patch instead of renaming the key.
 describe('renaming a key whose value is a container', () => {
   test('renames a key holding a single-line inline table', () => {
     const source = 'holder = { a = 1 }\n';
@@ -13757,10 +13755,11 @@ describe('renaming a key whose value is a container', () => {
   });
 
   test('renames a key holding an array of inline tables', () => {
-    // Throws: Node not found at renamed
-    // A rename inside a section already works, so the root-level key is the
-    // specific gap here. The inline array is preserved, it is not rewritten as
-    // [[renamed]] sections.
+    // Used to throw "Node not found at renamed": the updated document holds the
+    // array as [[renamed]] sections, which have no node at `renamed`, and the
+    // rename only needs the new key anyway. A rename inside a section already
+    // worked. The inline array is preserved, it is not rewritten as [[renamed]]
+    // sections.
     const source = 'holder = [{ a = 1 }, { a = 2 }]\n';
     const result = patch(source, { renamed: [{ a: 1 }, { a: 2 }] });
 
