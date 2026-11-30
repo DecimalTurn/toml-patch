@@ -4233,18 +4233,28 @@ function applyChanges(
       // [a.b] → [x.b]), the source path ["a"] does not match the table's full key
       // ["a","b"].  Fall back to a key-prefix search so rename can update just the
       // matching segment in place.
+      //
+      // An array of tables has no node of its own either: renaming `items` means
+      // renaming the segment in every `[[items]]` header and every `[items.price]`
+      // section under them. With several sections that only applies to a path
+      // without array indexes, where every section found belongs to the renamed
+      // key (fuzz8 seed 486765).
       if (!parent) {
         const prefixNodes = findDocumentItemsByKeyPrefix(original, sourcePath);
-        if (prefixNodes.length === 1 && (isTable(prefixNodes[0]) || isTableArray(prefixNodes[0]))) {
-          const node = prefixNodes[0] as Table | TableArray;
-          const keyHolder = node.key;
-          const key = hasItem(keyHolder) ? keyHolder.item : keyHolder;
-          const segmentIndex = sourcePath.length - 1;
-          const originalRaw = key.raw;
-          key.value[segmentIndex] = change.to;
-          key.raw = preserveEscapedKeyRaw(key.raw, key.value, format.escapeSequenceUpperCase);
-          preserveDottedKeySpacing(key, originalRaw);
-          key.loc.end.column = key.loc.start.column + key.raw.length;
+        const renamesSections = prefixNodes.length > 0
+          && prefixNodes.every(node => isTable(node) || isTableArray(node))
+          && (prefixNodes.length === 1 || sourcePath.every(segment => typeof segment === 'string'));
+        if (renamesSections) {
+          for (const node of prefixNodes as (Table | TableArray)[]) {
+            const keyHolder = node.key;
+            const key = hasItem(keyHolder) ? keyHolder.item : keyHolder;
+            const segmentIndex = sourcePath.length - 1;
+            const originalRaw = key.raw;
+            key.value[segmentIndex] = change.to;
+            key.raw = preserveEscapedKeyRaw(key.raw, key.value, format.escapeSequenceUpperCase);
+            preserveDottedKeySpacing(key, originalRaw);
+            key.loc.end.column = key.loc.start.column + key.raw.length;
+          }
           return; // skip the rest of rename logic for this change
         }
       }

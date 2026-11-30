@@ -5563,10 +5563,10 @@ describe('regressions from fuzz8 sweep', () => {
     expect(parse(result)).toEqual(obj);
   });
 
-  // patch() throws "Node not found at items". The diff reports the array as
-  // renamed, but the rename only handles a key with a node of its own or a
-  // single `[a.b]`-style section, and an array of tables with two entries has
-  // neither. A one-entry array renames fine. Fails on 3.3.2 too.
+  // patch() used to throw "Node not found at items". The diff reports the
+  // array as renamed, but the rename only handled a key with a node of its own
+  // or a single `[a.b]`-style section, and an array of tables with two entries
+  // has neither. A one-entry array renamed fine. Failed on 3.3.2 too.
   // Reduced from fuzz8 seed 486765.
   test('renaming an array of tables with several entries', () => {
     const src = dedent`
@@ -5598,6 +5598,32 @@ describe('regressions from fuzz8 sweep', () => {
 
       [[products]]
       sku = "b"
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
+  // Complement: a table defined only by two sub-table headers has no node of
+  // its own either, and renaming it threw the same way.
+  test('renaming a table defined only by several sub-table headers', () => {
+    const src = dedent`
+      [server.limits]
+      cpu = 1
+
+      [server.ports]
+      http = 80
+    `;
+
+    const obj = parse(src) as any;
+    obj.host = obj.server;
+    delete obj.server;
+
+    const result = patch(src, obj);
+    expect(result).toEqual(dedent`
+      [host.limits]
+      cpu = 1
+
+      [host.ports]
+      http = 80
     `);
     expect(parse(result)).toEqual(obj);
   });

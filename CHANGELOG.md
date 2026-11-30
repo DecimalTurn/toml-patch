@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patching: an object added to an `[[array]]` entry, in a new `[[array]]` entry, or under a sub-table such as `[servers.ports]` or `[server.ports]`, now follows `inlineTableStart`: it is written as a section when the option asks for one, instead of always inline, and the section stays right after its parent, inside the same `[[array]]` entry. ([#345])
 - Patching: adding a new array of tables at the root of a document (`items = [{ sku = "apple" }]`) no longer throws "Node not found". The entries are written as `[[items]]` sections at the end of the document. ([#346])
 - Patching: when a key keeps its inline-table value under a new name (`limits = { cpu = 2 }` becomes `quota = { cpu = 2 }`), the key is renamed in place instead of throwing "Item not found in parent for replace". The same holds for a root key holding an array of inline tables, which threw "Node not found". ([#346])
+- Patching: renaming a key that has no node of its own, such as an array of tables with several `[[items]]` entries or a table defined only by `[server.limits]` and `[server.ports]` headers, now renames every header instead of throwing "Node not found". ([#346])
 
 ## [3.3.4] - 2026-11-27
 
