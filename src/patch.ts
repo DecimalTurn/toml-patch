@@ -852,6 +852,36 @@ function preserveDottedKeySpacing(key: Key, styleRaw: string): void {
   key.loc.end.column = key.loc.start.column + key.raw.length;
 }
 
+/**
+ * Renames one segment of a section header's key, as in `[a.b]` → `[x.b]`.
+ *
+ * The renamed key goes through `replace()`, which shifts the header's closing
+ * bracket and anything after it on the line by the change in width. Editing
+ * the key in place left a trailing comment at its old column, so a longer key
+ * pushed it onto a line of its own.
+ */
+function renameSectionKeySegment(
+  original: Document,
+  section: Table | TableArray,
+  segmentIndex: number,
+  to: string,
+  escapeSequenceUpperCase: boolean | undefined
+): void {
+  const holder = section.key;
+  const key = holder.item;
+  const value = key.value.slice();
+  value[segmentIndex] = to;
+  const renamed: Key = {
+    ...key,
+    value,
+    raw: preserveEscapedKeyRaw(key.raw, value, escapeSequenceUpperCase),
+    loc: { start: { ...key.loc.start }, end: { ...key.loc.end } },
+  };
+  preserveDottedKeySpacing(renamed, key.raw);
+  renamed.loc.end.column = renamed.loc.start.column + renamed.raw.length;
+  replace(original, holder, key, renamed);
+}
+
 function findDottedKeyStyle(root: Document, prefix: string[]): KeyValue | undefined {
   let style: KeyValue | undefined;
   traverse(root, {
@@ -4262,14 +4292,7 @@ function applyChanges(
           && (prefixNodes.length === 1 || sourcePath.every(segment => typeof segment === 'string'));
         if (renamesSections) {
           for (const node of prefixNodes as (Table | TableArray)[]) {
-            const keyHolder = node.key;
-            const key = hasItem(keyHolder) ? keyHolder.item : keyHolder;
-            const segmentIndex = sourcePath.length - 1;
-            const originalRaw = key.raw;
-            key.value[segmentIndex] = change.to;
-            key.raw = preserveEscapedKeyRaw(key.raw, key.value, format.escapeSequenceUpperCase);
-            preserveDottedKeySpacing(key, originalRaw);
-            key.loc.end.column = key.loc.start.column + key.raw.length;
+            renameSectionKeySegment(original, node, sourcePath.length - 1, change.to, format.escapeSequenceUpperCase);
           }
           return; // skip the rest of rename logic for this change
         }
@@ -4315,12 +4338,7 @@ function applyChanges(
         if ((isTable(parent) || isTableArray(parent)) &&
             isKeyValue(replacement) &&
             arraysEqual(parentKey.value.slice(0, fullSourcePath.length), fullSourcePath)) {
-          const segmentIndex = fullSourcePath.length - 1;
-          const originalRaw = parentKey.raw;
-          parentKey.value[segmentIndex] = change.to;
-          parentKey.raw = preserveEscapedKeyRaw(parentKey.raw, parentKey.value, format.escapeSequenceUpperCase);
-          preserveDottedKeySpacing(parentKey, originalRaw);
-          parentKey.loc.end.column = parentKey.loc.start.column + parentKey.raw.length;
+          renameSectionKeySegment(original, parent, fullSourcePath.length - 1, change.to, format.escapeSequenceUpperCase);
           return;
         }
 
