@@ -10,12 +10,24 @@
  *
  * BENCH_BASELINE may point to a built toml-patch.js for same-run comparison.
  * The report is written to benchmark/patch-benchmark.md.
+ *
+ * Timing is paired, to keep shared CI runners from tripping the gates:
+ * - Each fixture runs in rounds. A round times every implementation once, in
+ *   an order that rotates from round to round, so drift on the runner affects
+ *   every implementation alike.
+ * - Garbage is collected before each sample, so one implementation does not
+ *   pay for the garbage another one left behind.
+ * - A gate compares two implementations through the median of their per-round
+ *   ratios, and the reported rate is the median of the rounds.
+ * - A fixture that crosses its budget is measured again, twice, and fails only
+ *   when the median of the three slowdowns still crosses it.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import Benchmark from 'benchmark';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
 import { buildRankedTable } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
@@ -86,19 +98,30 @@ function makeAotSource(familyCount) {
   return `${lines.join('\n')}\n`;
 }
 
+// Gates comparing the current full and lite builds with the same builds of the
+// base branch. Their budgets live under `<operation>.baseline` and
+// `<operation>.baseline-lite` in thresholds.toml; without BENCH_BASELINE the
+// baseline is not benchmarked and these gates are skipped.
+const baselineThresholds = (operation) => [
+  { suite: 'fixtures.patch', operation: `${operation}.baseline` },
+  { suite: 'fixtures.patch', operation: `${operation}.baseline-lite`, currentName: liteName },
+];
+
 // Each scenario owns its fixture generation and mutation. Implementations and
 // reporting are shared, so adding a new workload does not require new runners.
+// A fixture is timed in `rounds` rounds of samples lasting about `sampleMs`.
 const scenarios = [
   {
     id: 'in-place-edit',
     title: 'Edit existing scalar values',
     description: 'Change several existing root and nested scalar values.',
     implementations: defaultImplementations,
-    maxTime: 2,
-    thresholds: [{
-      suite: 'fixtures.patch',
-      operation: 'in-place-edit',
-    }],
+    rounds: 15,
+    sampleMs: 50,
+    thresholds: [
+      { suite: 'fixtures.patch', operation: 'in-place-edit' },
+      ...baselineThresholds('in-place-edit'),
+    ],
     fixtures: [{
       name: 'representative-document',
       source: representativeSource,
@@ -115,7 +138,8 @@ const scenarios = [
     title: 'Edit an unrelated scalar with many top-level AOT scopes',
     description: 'Change one root value while each named AOT owns a nested subtable.',
     implementations: defaultImplementations,
-    maxTime: 1,
+    rounds: 11,
+    sampleMs: 50,
     thresholds: [
       {
         suite: 'fixtures.patch',
@@ -126,6 +150,7 @@ const scenarios = [
         operation: 'aot-unrelated-scalar-edit.lite',
         currentName: liteName,
       },
+      ...baselineThresholds('aot-unrelated-scalar-edit'),
     ],
     fixtures: [64, 256, 1024].map((familyCount) => ({
       name: `aot-scopes-${familyCount}`,
@@ -203,22 +228,80 @@ if (process.argv.includes('--verify-only')) {
   process.exit(0);
 }
 
-const rates = new Map();
-for (const fixture of fixtures) {
-  const suite = new Benchmark.Suite(`${fixture.scenario.id} ${fixture.name}`);
-  for (const adapter of adaptersFor(fixture.scenario)) {
-    suite.add(adapter.name, () => adapter.run(fixture), { maxTime: fixture.scenario.maxTime });
+// Collect garbage before each sample. `--expose-gc` cannot be passed through
+// `pnpm run bench:patch`, so turn the flag on here and fetch `gc` from a fresh
+// context, where V8 defines it once the flag is set.
+setFlagsFromString('--expose-gc');
+const collectGarbage = runInNewContext('gc');
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/** Spread of the samples around their median, in percent of the median. */
+const spreadPercent = (values) => {
+  const center = median(values);
+  return (median(values.map((value) => Math.abs(value - center))) / center) * 100;
+};
+
+/** Seconds that `iterations` runs of `adapter` on `fixture` take. */
+function timeRuns(adapter, fixture, iterations) {
+  collectGarbage();
+  const start = process.hrtime.bigint();
+  for (let i = 0; i < iterations; i++) adapter.run(fixture);
+  return Number(process.hrtime.bigint() - start) / 1e9;
+}
+
+/**
+ * Times every implementation of a fixture in rounds and returns each one's
+ * rate per round (operations per second). A sample repeats an operation until
+ * it lasts about `sampleMs`, calibrated after a warm-up.
+ */
+function measureFixture(fixture, scenarioAdapters) {
+  const { rounds, sampleMs } = fixture.scenario;
+  const iterations = new Map();
+  for (const adapter of scenarioAdapters) {
+    for (let i = 0; i < 3; i++) adapter.run(fixture);
+    const once = timeRuns(adapter, fixture, 1);
+    iterations.set(adapter.name, Math.max(1, Math.round(sampleMs / 1000 / Math.max(once, 1e-6))));
   }
 
-  await new Promise((resolveSuite) => {
-    suite
-      .on('cycle', (event) => {
-        console.log(String(event.target));
-        rates.set(`${adapterKeyForName(event.target.name)}:${fixture.key}`, event.target.hz);
-      })
-      .on('complete', resolveSuite)
-      .run({ async: true });
-  });
+  const samples = new Map(scenarioAdapters.map((adapter) => [adapter.name, []]));
+  for (let round = 0; round < rounds; round++) {
+    const offset = round % scenarioAdapters.length;
+    const order = [...scenarioAdapters.slice(offset), ...scenarioAdapters.slice(0, offset)];
+    for (const adapter of order) {
+      const count = iterations.get(adapter.name);
+      samples.get(adapter.name).push(count / timeRuns(adapter, fixture, count));
+    }
+  }
+  return samples;
+}
+
+/** Median of the per-round slowdowns of `currentName` against `referenceName`. */
+function pairedSlowdown(samples, currentName, referenceName) {
+  const current = samples.get(currentName);
+  const reference = samples.get(referenceName);
+  if (!current || !reference) return undefined;
+  return median(current.map((rate, round) => reference[round] / rate));
+}
+
+const samplesByFixture = new Map();
+const rates = new Map();
+for (const fixture of fixtures) {
+  console.log(`${fixture.scenario.id} ${fixture.name}`);
+  const samples = measureFixture(fixture, adaptersFor(fixture.scenario));
+  samplesByFixture.set(fixture.key, samples);
+  for (const [name, values] of samples) {
+    const hz = median(values);
+    rates.set(`${adapterKeyForName(name)}:${fixture.key}`, hz);
+    console.log(
+      `  ${name} x ${hz.toLocaleString('en-US', { maximumFractionDigits: hz < 100 ? 2 : 0 })} ops/sec ` +
+      `±${spreadPercent(values).toFixed(2)}% (median of ${values.length} rounds)`
+    );
+  }
 }
 
 function adapterKeyForName(name) {
@@ -228,15 +311,25 @@ function adapterKeyForName(name) {
 let thresholdFailed = false;
 for (const scenario of scenarios.filter((item) => item.thresholds)) {
   for (const { suite, operation, currentName: thresholdCurrentName = currentName } of scenario.thresholds) {
+    const fixtureFor = (fixtureName) =>
+      fixtures.find((fixture) => fixture.key === `${scenario.id}:${fixtureName}`);
     const failed = checkThresholds({
       suite,
       currentName: thresholdCurrentName,
       operations: [{
         name: operation,
         fixtures: scenario.fixtures.map((fixture) => fixture.name),
-        hzFor: (implementation, fixtureName) => {
-          const key = Object.entries(adapters).find(([, adapter]) => adapter?.name === implementation)?.[0];
-          return rates.get(`${key}:${scenario.id}:${fixtureName}`);
+        hzFor: (implementation, fixtureName) =>
+          rates.get(`${adapterKeyForName(implementation)}:${scenario.id}:${fixtureName}`),
+        slowdownFor: (current, reference, fixtureName) =>
+          pairedSlowdown(samplesByFixture.get(`${scenario.id}:${fixtureName}`), current, reference),
+        recheck: (current, reference, fixtureName) => {
+          const fixture = fixtureFor(fixtureName);
+          const first = pairedSlowdown(samplesByFixture.get(fixture.key), current, reference);
+          const pair = adaptersFor(scenario).filter((adapter) =>
+            adapter.name === current || adapter.name === reference);
+          const again = [0, 1].map(() => pairedSlowdown(measureFixture(fixture, pair), current, reference));
+          return median([first, ...again]);
         },
       }],
     });

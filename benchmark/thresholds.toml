@@ -43,6 +43,25 @@ maxSlowdown = 12
 [fixtures.patch.aot-unrelated-scalar-edit.lite.fixtures.aot-scopes-1024]
 maxSlowdown = 12
 
+# The current full and lite builds against the same builds of the base branch,
+# from paired samples in the same run. The budget leaves room for runner noise
+# while still catching a real slowdown in a pull request.
+[fixtures.patch.in-place-edit.baseline]
+maxSlowdown = 1.3
+reference = "toml-patch (baseline)"
+
+[fixtures.patch.in-place-edit.baseline-lite]
+maxSlowdown = 1.3
+reference = "toml-patch-lite (baseline)"
+
+[fixtures.patch.aot-unrelated-scalar-edit.baseline]
+maxSlowdown = 1.3
+reference = "toml-patch (baseline)"
+
+[fixtures.patch.aot-unrelated-scalar-edit.baseline-lite]
+maxSlowdown = 1.3
+reference = "toml-patch-lite (baseline)"
+
 
 # Bundle size budgets, in kB (1 kB = 1024 bytes). The bundle measurement scripts
 # fail when a bundle grows past its budget. A budget key that is left out is not
