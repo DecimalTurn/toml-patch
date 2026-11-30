@@ -5633,7 +5633,7 @@ describe('regressions from fuzz8 sweep', () => {
   // of last. Removing the first entry is what breaks it: the same edits
   // without that removal patch correctly.
   // Reduced from fuzz8 seed 45012 (also fuzz8 seed 458229).
-  test.fails('editing, removing and adding keys of an inline table in a later entry after removing the first entry', () => {
+  test('editing, removing and adding keys of an inline table in a later entry after removing the first entry', () => {
     const src = dedent`
       [[servers]]
       name = "alpha"
