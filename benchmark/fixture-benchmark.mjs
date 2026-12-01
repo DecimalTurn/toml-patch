@@ -38,7 +38,7 @@ import mri from 'mri';
 import { Temporal } from '@js-temporal/polyfill';
 import { checkThresholds } from './check-thresholds.mjs';
 import { buildRankedTable, buildReport } from './ranked-tables.mjs';
-import { calibrateIterations, median, measureRounds, pairedRatio, pairedSlowdown, spreadPercent } from './paired.mjs';
+import { calibrateIterations, median, measureRounds, pairedRatioRange, pairedSlowdown, spreadPercent } from './paired.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -371,7 +371,7 @@ function writeMarkdown() {
         ? [{ compareId: BASELINE_TEMPORAL, currentId: CURRENT_TEMPORAL }]
         : [],
       changeFor: (currentId, compareId) =>
-        pairedRatio(measured.get(fixture.name)?.samples, currentId, compareId),
+        pairedRatioRange(measured.get(fixture.name)?.samples, currentId, compareId),
     }));
   };
 

@@ -117,15 +117,38 @@ export function measureRounds(implementations, rounds, { collection = 'full' } =
   return samples;
 }
 
+/** Per-round ratios of `name`'s rate to `otherName`'s, or `undefined`. */
+function roundRatios(samples, name, otherName) {
+  const rates = samples?.get(name);
+  const otherRates = samples?.get(otherName);
+  if (!rates?.length || !otherRates?.length) return undefined;
+  return rates.map((rate, round) => rate / otherRates[round]);
+}
+
 /**
  * Median of the per-round ratios of `name`'s rate to `otherName`'s, or
  * `undefined` when either was not measured.
  */
 export function pairedRatio(samples, name, otherName) {
-  const rates = samples?.get(name);
-  const otherRates = samples?.get(otherName);
-  if (!rates?.length || !otherRates?.length) return undefined;
-  return median(rates.map((rate, round) => rate / otherRates[round]));
+  const ratios = roundRatios(samples, name, otherName);
+  return ratios && median(ratios);
+}
+
+/**
+ * The paired ratio with the range its true value falls in with about 95%
+ * confidence. The range comes from order statistics of the per-round ratios,
+ * so it assumes nothing about how they are distributed: with 15 rounds it
+ * spans the 4th to the 12th smallest ratio (96.5%), with 11 rounds the 3rd to
+ * the 9th (93.5%).
+ *
+ * @returns {{ ratio: number, low: number, high: number } | undefined}
+ */
+export function pairedRatioRange(samples, name, otherName) {
+  const ratios = roundRatios(samples, name, otherName);
+  if (!ratios) return undefined;
+  const sorted = [...ratios].sort((a, b) => a - b);
+  const k = Math.max(0, Math.floor((sorted.length - 1.96 * Math.sqrt(sorted.length)) / 2));
+  return { ratio: median(sorted), low: sorted[k], high: sorted[sorted.length - 1 - k] };
 }
 
 /** Median of the per-round slowdowns of `currentName` against `referenceName`. */

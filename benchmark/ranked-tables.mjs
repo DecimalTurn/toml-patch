@@ -23,6 +23,34 @@ export function formatSlowdown(hz, fastestHz) {
   return `${(fastestHz / hz).toFixed(2).replace(/\.00$/, '')}x`;
 }
 
+/** Explains the Change column, for the line under a report's title. */
+export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
+  '± is the range the change falls in with about 95% confidence, from the per-round ratios; ' +
+  '≈0% means that range includes no change, so the difference is within the run’s noise.';
+
+const formatPercent = (ratio) => {
+  const percent = (ratio - 1) * 100;
+  const rounded = Math.round(Math.abs(percent)) * Math.sign(percent);
+  return `${rounded > 0 ? '+' : ''}${rounded || 0}%`;
+};
+
+/**
+ * Formats a throughput change, e.g. `-9% (±4%)`, or `≈0% (±6%)` when its
+ * confidence range includes no change. Without a range, the change is the
+ * ratio of the two rates alone, e.g. `-9%`.
+ *
+ * @param {{ ratio: number, low: number, high: number } | undefined} range
+ * @param {number} fallbackRatio
+ */
+function formatChange(range, fallbackRatio) {
+  if (!range) return formatPercent(fallbackRatio);
+  // Rounded up, after trimming floating-point error, so 5% stays 5%.
+  const margin = Math.ceil(Number((Math.max(range.high - range.ratio, range.ratio - range.low) * 100).toFixed(6)));
+  return range.low <= 1 && range.high >= 1
+    ? `≈0% (±${margin}%)`
+    : `${formatPercent(range.ratio)} (±${margin}%)`;
+}
+
 /**
  * Builds one fixture's ranked table.
  *
@@ -38,9 +66,11 @@ export function formatSlowdown(hz, fastestHz) {
  *   percentage-change column, filled in on the current build's row.
  * @param {Array<{ compareId: string, currentId: string }>} [options.changes] - Adds comparison
  *   mappings to the same percentage-change column.
- * @param {(currentId: string, compareId: string) => number | undefined} [options.changeFor] -
+ * @param {(currentId: string, compareId: string) =>
+ *   { ratio: number, low: number, high: number } | undefined} [options.changeFor] -
  *   Throughput ratio of the current row to its comparison row, from paired
- *   samples. The ratio of the two rows' rates is the fallback.
+ *   samples, with its confidence range. A change whose range includes no
+ *   change reads `≈0%`. The ratio of the two rows' rates is the fallback.
  * @returns {string} Markdown for the table, ending with a blank line.
  */
 export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [], changeFor }) {
@@ -80,10 +110,7 @@ export function buildRankedTable({ heading, rows, includeRank = false, ratio, ch
       if (!mapping || !compareHz || !hz) {
         cells.push('');
       } else {
-        const changeRatio = changeFor?.(id, mapping.compareId) ?? hz / compareHz;
-        const changePercent = (changeRatio - 1) * 100;
-        const roundedChange = Math.round(Math.abs(changePercent)) * Math.sign(changePercent);
-        cells.push(`${roundedChange > 0 ? '+' : ''}${roundedChange}%`);
+        cells.push(formatChange(changeFor?.(id, mapping.compareId), hz / compareHz));
       }
     }
     markdown += '| ' + cells.join(' | ') + ' |\n';
@@ -102,7 +129,7 @@ export function buildRankedTable({ heading, rows, includeRank = false, ratio, ch
  */
 export function buildReport({ title, tables }) {
   let markdown = `# ${title}\n\n`;
-  markdown += '*Time per iteration. Lower is better. Change is throughput vs. reference: + is faster, - is slower.*\n\n';
+  markdown += `*Time per iteration. Lower is better. ${CHANGE_NOTE}*\n\n`;
   for (const table of tables) markdown += table;
   return markdown;
 }

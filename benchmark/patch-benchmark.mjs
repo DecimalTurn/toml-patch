@@ -31,9 +31,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
-import { buildRankedTable } from './ranked-tables.mjs';
+import { buildRankedTable, CHANGE_NOTE } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
-import { median, measureRounds, pairedRatio, pairedSlowdown, spreadPercent } from './paired.mjs';
+import { median, measureRounds, pairedRatioRange, pairedSlowdown, spreadPercent } from './paired.mjs';
 import { patchFixtures } from './patch-fixtures.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -263,6 +263,8 @@ const reportLines = [
   '',
   '⚠️ These performance numbers can be volatile.',
   '',
+  `*${CHANGE_NOTE}*`,
+  '',
   baseline
     ? 'Current and base-branch full and lite patch builds are compared in the same run.'
     : 'No base build was supplied; the current-versus-baseline performance gate is skipped.',
@@ -300,7 +302,7 @@ for (const scenario of scenarios) {
         { compareId: 'baseline', currentId: 'full' },
         { compareId: 'baseline-lite', currentId: 'lite' },
       ] : [],
-      changeFor: (currentId, compareId) => pairedRatio(
+      changeFor: (currentId, compareId) => pairedRatioRange(
         samplesByFixture.get(key), nameById.get(currentId), nameById.get(compareId)),
     }));
   }
