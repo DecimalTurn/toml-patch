@@ -28,7 +28,7 @@ export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - i
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
   'a range that spans 0%, such as [-3%, +5%], means the difference is within the run’s noise. ' +
   '🟰 means an equivalence test (two one-sided t-tests) on the per-process ratios shows, ' +
-  'at the 1% level, that the change is within 5% either way; a run too noisy to show it gets none.';
+  'at the 5% level, that the change is within 5% either way; a run too noisy to show it gets none.';
 
 /**
  * Formats a ratio as a percent change, e.g. `+9%`. The sign is the change's
