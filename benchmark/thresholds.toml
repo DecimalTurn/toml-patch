@@ -19,6 +19,17 @@ maxSlowdown = 8
 [fixtures.stringify]
 maxSlowdown = 25
 
+# The current build against the base branch build, from paired samples in the
+# same run. The budget leaves room for runner noise; CodSpeed's instruction
+# counts are the finer check.
+[fixtures.parse.baseline]
+maxSlowdown = 1.3
+reference = "toml-patch (baseline)"
+
+[fixtures.stringify.baseline]
+maxSlowdown = 1.3
+reference = "toml-patch (baseline)"
+
 # Patch budgets against another implementation. The patch harness collects
 # garbage before each sample, which costs toml-patch more than smol-toml, and
 # full more than lite, so these ratios run higher than a steady-state

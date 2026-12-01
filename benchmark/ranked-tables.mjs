@@ -38,9 +38,12 @@ export function formatSlowdown(hz, fastestHz) {
  *   percentage-change column, filled in on the current build's row.
  * @param {Array<{ compareId: string, currentId: string }>} [options.changes] - Adds comparison
  *   mappings to the same percentage-change column.
+ * @param {(currentId: string, compareId: string) => number | undefined} [options.changeFor] -
+ *   Throughput ratio of the current row to its comparison row, from paired
+ *   samples. The ratio of the two rows' rates is the fallback.
  * @returns {string} Markdown for the table, ending with a blank line.
  */
-export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [] }) {
+export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [], changeFor }) {
   const ranked = [...rows].sort((left, right) => (right.hz ?? 0) - (left.hz ?? 0));
   const fastestHz = ranked[0]?.hz;
   const changeMappings = [...(ratio ? [ratio] : []), ...changes];
@@ -74,10 +77,11 @@ export function buildRankedTable({ heading, rows, includeRank = false, ratio, ch
       const compareHz = mapping
         ? ranked.find(({ id: compareId }) => compareId === mapping.compareId)?.hz
         : undefined;
-      if (!compareHz || !hz) {
+      if (!mapping || !compareHz || !hz) {
         cells.push('');
       } else {
-        const changePercent = ((hz / compareHz) - 1) * 100;
+        const changeRatio = changeFor?.(id, mapping.compareId) ?? hz / compareHz;
+        const changePercent = (changeRatio - 1) * 100;
         const roundedChange = Math.round(Math.abs(changePercent)) * Math.sign(changePercent);
         cells.push(`${roundedChange > 0 ? '+' : ''}${roundedChange}%`);
       }

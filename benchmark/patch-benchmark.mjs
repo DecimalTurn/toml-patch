@@ -11,19 +11,16 @@
  * BENCH_BASELINE may point to a built toml-patch.js for same-run comparison.
  * The report is written to benchmark/patch-benchmark.md.
  *
- * Timing is paired, to keep shared CI runners from tripping the gates:
+ * Timing is paired (see paired.mjs), to keep shared CI runners from tripping
+ * the gates:
  * - A sample runs a fixed number of operations, set per implementation in the
  *   fixture's `iterations`, so every run measures the same work. The baseline
  *   builds use the counts of the build they are compared with.
- * - Each fixture runs in rounds. A round times every implementation once, in
- *   an order that rotates from round to round, so drift on the runner affects
- *   every implementation alike.
- * - Garbage is collected before each sample, so one implementation does not
- *   pay for the garbage another one left behind. Starting each sample from a
- *   collected heap costs toml-patch, which allocates more, about a third of
- *   its throughput relative to smol-toml; the budgets against smol-toml in
- *   thresholds.toml account for that. Paired comparisons of two toml-patch
- *   builds are not affected.
+ * - Each fixture runs in rounds that time every implementation once, in a
+ *   rotating order, from a collected heap. Starting each sample from a
+ *   collected heap costs toml-patch about a third of its throughput relative
+ *   to smol-toml; the budgets against smol-toml in thresholds.toml account for
+ *   that.
  * - A gate compares two implementations through the median of their per-round
  *   ratios, and the reported rate is the median of the rounds.
  * - A fixture that crosses its budget is measured again, twice, and fails only
@@ -33,11 +30,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
 import { buildRankedTable } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
+import { median, measureRounds, pairedRatio, pairedSlowdown, spreadPercent } from './paired.mjs';
 import { patchFixtures } from './patch-fixtures.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -192,65 +188,23 @@ if (process.argv.includes('--verify-only')) {
   process.exit(0);
 }
 
-// Collect garbage before each sample. `--expose-gc` cannot be passed through
-// `pnpm run bench:patch`, so turn the flag on here and fetch `gc` from a fresh
-// context, where V8 defines it once the flag is set.
-setFlagsFromString('--expose-gc');
-const collectGarbage = runInNewContext('gc');
-
-const median = (values) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-};
-
-/** Spread of the samples around their median, in percent of the median. */
-const spreadPercent = (values) => {
-  const center = median(values);
-  return (median(values.map((value) => Math.abs(value - center))) / center) * 100;
-};
-
-/** Seconds that `iterations` runs of `adapter` on `fixture` take. */
-function timeRuns(adapter, fixture, iterations) {
-  collectGarbage();
-  const start = process.hrtime.bigint();
-  for (let i = 0; i < iterations; i++) adapter.run(fixture);
-  return Number(process.hrtime.bigint() - start) / 1e9;
-}
-
 /**
  * Times every implementation of a fixture in rounds, after a warm-up, and
  * returns each one's rate per round (operations per second).
+ *
+ * @param {any} fixture
+ * @param {Array<{ name: string, iterations: string, run: (fixture: any) => unknown }>} scenarioAdapters
  */
 function measureFixture(fixture, scenarioAdapters) {
-  const { rounds } = fixture.scenario;
-  const iterations = new Map();
-  for (const adapter of scenarioAdapters) {
-    const count = fixture.iterations?.[adapter.iterations];
-    if (!Number.isInteger(count) || count < 1) {
+  const implementations = scenarioAdapters.map((adapter) => {
+    const iterations = fixture.iterations?.[adapter.iterations];
+    if (!Number.isInteger(iterations) || iterations < 1) {
       throw new Error(`${fixture.key} has no iteration count for ${adapter.name}`);
     }
     for (let i = 0; i < 3; i++) adapter.run(fixture);
-    iterations.set(adapter.name, count);
-  }
-
-  const samples = new Map(scenarioAdapters.map((adapter) => [adapter.name, []]));
-  for (let round = 0; round < rounds; round++) {
-    const offset = round % scenarioAdapters.length;
-    const order = [...scenarioAdapters.slice(offset), ...scenarioAdapters.slice(0, offset)];    for (const adapter of order) {
-      const count = iterations.get(adapter.name);
-      samples.get(adapter.name).push(count / timeRuns(adapter, fixture, count));
-    }
-  }
-  return samples;
-}
-
-/** Median of the per-round slowdowns of `currentName` against `referenceName`. */
-function pairedSlowdown(samples, currentName, referenceName) {
-  const current = samples.get(currentName);
-  const reference = samples.get(referenceName);
-  if (!current || !reference) return undefined;
-  return median(current.map((rate, round) => reference[round] / rate));
+    return { name: adapter.name, iterations, run: () => adapter.run(fixture) };
+  });
+  return measureRounds(implementations, fixture.scenario.rounds);
 }
 
 const samplesByFixture = new Map();
@@ -329,6 +283,7 @@ const implementationLabels = new Map([
 
 for (const scenario of scenarios) {
   const scenarioAdapters = adaptersFor(scenario);
+  const nameById = new Map(scenarioAdapters.map((adapter) => [adapterKeyForName(adapter.name), adapter.name]));
   reportLines.push(`## ${scenario.title}`, '', scenario.description, '');
 
   for (const fixture of scenario.fixtures) {
@@ -345,6 +300,8 @@ for (const scenario of scenarios) {
         { compareId: 'baseline', currentId: 'full' },
         { compareId: 'baseline-lite', currentId: 'lite' },
       ] : [],
+      changeFor: (currentId, compareId) => pairedRatio(
+        samplesByFixture.get(key), nameById.get(currentId), nameById.get(compareId)),
     }));
   }
 }
