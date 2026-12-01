@@ -223,20 +223,58 @@ export function combinedSpread(processes, name) {
   return rates.length ? spreadPercent(rates) : undefined;
 }
 
+/** The largest slowdown the no-regression test tolerates: 5%. */
+export const TOLERATED_RATIO = 0.95;
+
+// One-sided 95% quantiles of Student's t distribution, by degrees of freedom.
+const T_95 = [
+  6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812,
+  1.796, 1.782, 1.771, 1.761, 1.753, 1.746, 1.740, 1.734, 1.729, 1.725,
+  1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697,
+];
+
+/**
+ * Whether the ratios show, at the 5% significance level, that the true ratio is
+ * at least `TOLERATED_RATIO`: a one-sided t-test on their logarithms, with the
+ * null hypothesis that the geometric mean ratio is below it. A ratio is a
+ * multiplicative change, hence the logarithms; rejecting the null is the same
+ * as the one-sided 95% lower confidence bound of the geometric mean being at
+ * least `TOLERATED_RATIO`. It needs at least two ratios.
+ *
+ * @param {number[]} ratios
+ */
+function rejectsRegression(ratios) {
+  const n = ratios.length;
+  if (n < 2) return false;
+  const logs = ratios.map(Math.log);
+  const mean = logs.reduce((sum, value) => sum + value, 0) / n;
+  const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1);
+  const t = T_95[n - 2] ?? 1.645;
+  return mean - t * Math.sqrt(variance / n) >= Math.log(TOLERATED_RATIO);
+}
+
 /**
  * The ratio of `name`'s rate to `otherName`'s, with the range its true value
  * falls in with about 95% confidence. The ratio is the median of the
  * per-process ratios, and the range comes from order statistics of them, so it
  * assumes nothing about how they are distributed: with 5 processes it spans the
  * smallest to the largest (94%), with 9 the 2nd to the 8th (96%).
+ * `noRegression` is whether a one-sided t-test on the per-process ratios
+ * rejects that `name` is more than 5% slower than `otherName`.
  *
- * @returns {{ ratio: number, low: number, high: number } | undefined}
+ * @returns {{ ratio: number, low: number, high: number, noRegression: boolean } | undefined}
  */
 export function combinedRatioRange(processes, name, otherName) {
-  const sorted = processRatios(processes, name, otherName).sort((a, b) => a - b);
+  const ratios = processRatios(processes, name, otherName);
+  const sorted = [...ratios].sort((a, b) => a - b);
   if (!sorted.length) return undefined;
   const k = Math.max(0, Math.floor((sorted.length - 1.96 * Math.sqrt(sorted.length)) / 2));
-  return { ratio: median(sorted), low: sorted[k], high: sorted[sorted.length - 1 - k] };
+  return {
+    ratio: median(sorted),
+    low: sorted[k],
+    high: sorted[sorted.length - 1 - k],
+    noRegression: rejectsRegression(ratios),
+  };
 }
 
 /** How many times slower `currentName` is than `referenceName`, over the processes. */

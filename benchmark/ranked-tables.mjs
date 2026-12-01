@@ -26,7 +26,9 @@ export function formatSlowdown(hz, fastestHz) {
 /** Explains the Change column, for the line under a report's title. */
 export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
-  'a range that spans 0%, such as [-3%, +5%], means the difference is within the run’s noise.';
+  'a range that spans 0%, such as [-3%, +5%], means the difference is within the run’s noise. ' +
+  '✅ means a one-sided t-test on the per-process ratios rejects, at the 5% level, ' +
+  'that the current build is more than 5% slower.';
 
 /**
  * Formats a ratio as a percent change, e.g. `+9%`. The sign is the change's
@@ -39,15 +41,17 @@ const formatPercent = (ratio) => {
 };
 
 /**
- * Formats a throughput change as its confidence range, e.g. `[+0%, +9%]`.
- * Without a range, the change is the ratio of the two rates alone, e.g. `-9%`.
+ * Formats a throughput change as its confidence range, e.g. `[+0%, +9%]`,
+ * after a ✅ when the test rules out a slowdown of more than 5%. Without a
+ * range, the change is the ratio of the two rates alone, e.g. `-9%`.
  *
- * @param {{ ratio: number, low: number, high: number } | undefined} range
+ * @param {{ ratio: number, low: number, high: number, noRegression?: boolean } | undefined} range
  * @param {number} fallbackRatio
  */
 function formatChange(range, fallbackRatio) {
   if (!range) return formatPercent(fallbackRatio);
-  return `[${formatPercent(range.low)}, ${formatPercent(range.high)}]`;
+  const interval = `[${formatPercent(range.low)}, ${formatPercent(range.high)}]`;
+  return range.noRegression ? `✅ ${interval}` : interval;
 }
 
 /**
@@ -66,10 +70,11 @@ function formatChange(range, fallbackRatio) {
  * @param {Array<{ compareId: string, currentId: string }>} [options.changes] - Adds comparison
  *   mappings to the same percentage-change column.
  * @param {(currentId: string, compareId: string) =>
- *   { ratio: number, low: number, high: number } | undefined} [options.changeFor] -
+ *   { ratio: number, low: number, high: number, noRegression?: boolean } | undefined} [options.changeFor] -
  *   Throughput ratio of the current row to its comparison row, from paired
- *   samples, with its confidence range, which the column shows. The ratio of
- *   the two rows' rates is the fallback.
+ *   samples, with its confidence range, which the column shows, and whether a
+ *   slowdown of more than 5% is ruled out, which adds a ✅. The ratio of the
+ *   two rows' rates is the fallback.
  * @returns {string} Markdown for the table, ending with a blank line.
  */
 export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [], changeFor }) {
