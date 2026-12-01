@@ -160,6 +160,26 @@ Bundle sizes are gated the same way. `pnpm run bench:patch-lite` measures the
 full and lite bundles and exits non-zero when `[bundle.patch-lite]` in
 `benchmark/thresholds.toml` is exceeded.
 
+`pnpm run bench:patch` times full and lite patching against smol-toml and, when
+`BENCH_BASELINE` points to a build of the base branch, against that build too:
+
+```bash
+pnpm run build
+BENCH_BASELINE=path/to/base/dist/toml-patch.js pnpm run bench:patch
+```
+
+Each fixture runs in rounds of fixed-size samples, every implementation once per
+round, and the gates compare the median of the per-round ratios. A fixture that
+crosses its budget is measured twice more before the gate fails. The fixtures
+live in `benchmark/patch-fixtures.mjs`.
+
+The same fixtures also run on [CodSpeed](https://codspeed.io), which counts
+instructions under CPU simulation instead of timing, so its comparison of a pull
+request with the base branch is nearly free of runner noise. The `CodSpeed`
+workflow runs once the repository is enabled on codspeed.io and the repository
+variable `CODSPEED_ENABLED` is `true`. `pnpm run codspeed` runs the same script
+locally with plain tinybench timing.
+
 ### Complete Development Cycle
 
 For a full development cycle (typecheck, build, and test everything):
