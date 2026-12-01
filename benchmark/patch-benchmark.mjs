@@ -12,11 +12,18 @@
  * The report is written to benchmark/patch-benchmark.md.
  *
  * Timing is paired, to keep shared CI runners from tripping the gates:
+ * - A sample runs a fixed number of operations, set per implementation in the
+ *   fixture's `iterations`, so every run measures the same work. The baseline
+ *   builds use the counts of the build they are compared with.
  * - Each fixture runs in rounds. A round times every implementation once, in
  *   an order that rotates from round to round, so drift on the runner affects
  *   every implementation alike.
  * - Garbage is collected before each sample, so one implementation does not
- *   pay for the garbage another one left behind.
+ *   pay for the garbage another one left behind. Starting each sample from a
+ *   collected heap costs toml-patch, which allocates more, about a third of
+ *   its throughput relative to smol-toml; the budgets against smol-toml in
+ *   thresholds.toml account for that. Paired comparisons of two toml-patch
+ *   builds are not affected.
  * - A gate compares two implementations through the median of their per-round
  *   ratios, and the reported rate is the median of the rounds.
  * - A fixture that crosses its budget is measured again, twice, and fails only
@@ -31,6 +38,7 @@ import { runInNewContext } from 'node:vm';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
 import { buildRankedTable } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
+import { patchFixtures } from './patch-fixtures.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, '..');
@@ -64,40 +72,6 @@ const baselineLite = baselineLitePath
   ? await import(pathToFileURL(baselineLitePath).href)
   : undefined;
 
-const representativeSource = [
-  'title = "TOML Example"',
-  'description = "A representative document for benchmarking"',
-  'version = "1.0.0"',
-  'enabled = true',
-  'port = 8080',
-  'threshold = 0.75',
-  '',
-  '[server]',
-  'host = "localhost"',
-  'ports = [8000, 8001, 8002]',
-  '',
-  '[owner]',
-  'name = "Tom Preston-Werner"',
-  'dob = 1979-05-27',
-  '',
-].join('\n');
-
-function makeAotSource(familyCount) {
-  const lines = ['unrelated_value = 0', ''];
-  for (let family = 0; family < familyCount; family++) {
-    const key = `scope_${String(family).padStart(4, '0')}`;
-    lines.push(
-      `[[${key}.entries]]`,
-      `id = ${family}`,
-      '',
-      `[${key}.entries.options]`,
-      'enabled = true',
-      ''
-    );
-  }
-  return `${lines.join('\n')}\n`;
-}
-
 // Gates comparing the current full and lite builds with the same builds of the
 // base branch. Their budgets live under `<operation>.baseline` and
 // `<operation>.baseline-lite` in thresholds.toml; without BENCH_BASELINE the
@@ -107,9 +81,10 @@ const baselineThresholds = (operation) => [
   { suite: 'fixtures.patch', operation: `${operation}.baseline-lite`, currentName: liteName },
 ];
 
-// Each scenario owns its fixture generation and mutation. Implementations and
-// reporting are shared, so adding a new workload does not require new runners.
-// A fixture is timed in `rounds` rounds of samples lasting about `sampleMs`.
+// Each scenario takes its fixtures from patch-fixtures.mjs, which the CodSpeed
+// benchmarks share. Implementations and reporting are shared, so adding a new
+// workload does not require new runners. A fixture is timed in `rounds` rounds,
+// and a sample runs the operation `iterations[implementation]` times.
 const scenarios = [
   {
     id: 'in-place-edit',
@@ -117,21 +92,11 @@ const scenarios = [
     description: 'Change several existing root and nested scalar values.',
     implementations: defaultImplementations,
     rounds: 15,
-    sampleMs: 50,
     thresholds: [
       { suite: 'fixtures.patch', operation: 'in-place-edit' },
       ...baselineThresholds('in-place-edit'),
     ],
-    fixtures: [{
-      name: 'representative-document',
-      source: representativeSource,
-      update(document) {
-        document.version = '1.0.1';
-        document.port = 9090;
-        document.enabled = false;
-        document.server.host = '127.0.0.1';
-      },
-    }],
+    fixtures: patchFixtures['in-place-edit'],
   },
   {
     id: 'aot-unrelated-scalar-edit',
@@ -139,7 +104,6 @@ const scenarios = [
     description: 'Change one root value while each named AOT owns a nested subtable.',
     implementations: defaultImplementations,
     rounds: 11,
-    sampleMs: 50,
     thresholds: [
       {
         suite: 'fixtures.patch',
@@ -152,26 +116,24 @@ const scenarios = [
       },
       ...baselineThresholds('aot-unrelated-scalar-edit'),
     ],
-    fixtures: [64, 256, 1024].map((familyCount) => ({
-      name: `aot-scopes-${familyCount}`,
-      source: makeAotSource(familyCount),
-      update(document) {
-        document.unrelated_value = 1;
-      },
-    })),
+    fixtures: patchFixtures['aot-unrelated-scalar-edit'],
   },
 ];
 
+// `iterations` names the fixture count each implementation uses.
 const adapters = {
   full: {
+    iterations: 'full',
     name: currentName,
     run: (fixture) => current.patch(fixture.source, fixture.updated),
   },
   lite: {
+    iterations: 'lite',
     name: liteName,
     run: (fixture) => lite.patch(fixture.source, fixture.updated),
   },
   smol: {
+    iterations: 'smol',
     name: smolName,
     run(fixture) {
       const document = parseSmol(fixture.source);
@@ -180,10 +142,12 @@ const adapters = {
     },
   },
   baseline: baseline && {
+    iterations: 'full',
     name: baselineName,
     run: (fixture) => baseline.patch(fixture.source, fixture.updated),
   },
   'baseline-lite': baselineLite && {
+    iterations: 'lite',
     name: baselineLiteName,
     run: (fixture) => baselineLite.patch(fixture.source, fixture.updated),
   },
@@ -255,24 +219,25 @@ function timeRuns(adapter, fixture, iterations) {
 }
 
 /**
- * Times every implementation of a fixture in rounds and returns each one's
- * rate per round (operations per second). A sample repeats an operation until
- * it lasts about `sampleMs`, calibrated after a warm-up.
+ * Times every implementation of a fixture in rounds, after a warm-up, and
+ * returns each one's rate per round (operations per second).
  */
 function measureFixture(fixture, scenarioAdapters) {
-  const { rounds, sampleMs } = fixture.scenario;
+  const { rounds } = fixture.scenario;
   const iterations = new Map();
   for (const adapter of scenarioAdapters) {
+    const count = fixture.iterations?.[adapter.iterations];
+    if (!Number.isInteger(count) || count < 1) {
+      throw new Error(`${fixture.key} has no iteration count for ${adapter.name}`);
+    }
     for (let i = 0; i < 3; i++) adapter.run(fixture);
-    const once = timeRuns(adapter, fixture, 1);
-    iterations.set(adapter.name, Math.max(1, Math.round(sampleMs / 1000 / Math.max(once, 1e-6))));
+    iterations.set(adapter.name, count);
   }
 
   const samples = new Map(scenarioAdapters.map((adapter) => [adapter.name, []]));
   for (let round = 0; round < rounds; round++) {
     const offset = round % scenarioAdapters.length;
-    const order = [...scenarioAdapters.slice(offset), ...scenarioAdapters.slice(0, offset)];
-    for (const adapter of order) {
+    const order = [...scenarioAdapters.slice(offset), ...scenarioAdapters.slice(0, offset)];    for (const adapter of order) {
       const count = iterations.get(adapter.name);
       samples.get(adapter.name).push(count / timeRuns(adapter, fixture, count));
     }
