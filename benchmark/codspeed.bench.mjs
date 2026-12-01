@@ -54,4 +54,9 @@ for (const [scenario, fixtures] of Object.entries(patchFixtures)) {
 }
 
 await bench.run();
-console.table(bench.table());
+
+// Under CodSpeed the plugin measures outside tinybench, which then has no
+// results of its own and would print a table of `not-started` rows.
+if (bench.tasks.some((task) => task.result.state === 'completed')) {
+  console.table(bench.table());
+}
