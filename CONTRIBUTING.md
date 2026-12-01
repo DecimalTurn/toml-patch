@@ -150,7 +150,8 @@ pnpm run bench
 
 This runs parse and stringify benchmarks over the curated fixtures and writes the
 tables to `benchmark-fixtures.md`. It exits non-zero when toml-patch exceeds the
-budgets in `benchmark/thresholds.toml`.
+budgets in `benchmark/thresholds.toml`. Set `BENCH_BASELINE` to a build of the
+base branch, as shown for `bench:patch` below, to compare with it as well.
 
 To cover every fixture in both corpora, including the single-type and scaling
 documents the curated set leaves out, run `pnpm run bench:all`. Add `--list` to
@@ -168,17 +169,20 @@ pnpm run build
 BENCH_BASELINE=path/to/base/dist/toml-patch.js pnpm run bench:patch
 ```
 
-Each fixture runs in rounds of fixed-size samples, every implementation once per
-round, and the gates compare the median of the per-round ratios. A fixture that
-crosses its budget is measured twice more before the gate fails. The fixtures
-live in `benchmark/patch-fixtures.mjs`.
+Both harnesses time in pairs, through `benchmark/paired.mjs`. Each fixture runs
+in rounds of fixed-size samples, every implementation once per round in a
+rotating order, and the gates compare the median of the per-round ratios. A
+fixture that crosses its budget is measured twice more before the gate fails.
+The patch fixtures live in `benchmark/patch-fixtures.mjs`. Timings on a shared
+CI runner still vary by a few percent between identical builds, so the gates
+against the base branch allow 1.3×.
 
-The same fixtures also run on [CodSpeed](https://codspeed.io), which counts
-instructions under CPU simulation instead of timing, so its comparison of a pull
-request with the base branch is nearly free of runner noise. The `CodSpeed`
-workflow runs once the repository is enabled on codspeed.io and the repository
-variable `CODSPEED_ENABLED` is `true`. `pnpm run codspeed` runs the same script
-locally with plain tinybench timing.
+The patch fixtures and the parse and stringify spec examples also run on
+[CodSpeed](https://codspeed.io), which counts instructions under CPU simulation
+instead of timing, so its comparison of a pull request with the base branch is
+nearly free of runner noise. The `CodSpeed` workflow runs once the repository is
+enabled on codspeed.io and the repository variable `CODSPEED_ENABLED` is `true`.
+`pnpm run codspeed` runs the same script locally with plain tinybench timing.
 
 ### Complete Development Cycle
 
