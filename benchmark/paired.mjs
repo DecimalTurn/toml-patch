@@ -226,19 +226,19 @@ export function combinedSpread(processes, name) {
 /** The largest slowdown the no-regression test tolerates: 5%. */
 export const TOLERATED_RATIO = 0.95;
 
-// One-sided 95% quantiles of Student's t distribution, by degrees of freedom.
-const T_95 = [
-  6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812,
-  1.796, 1.782, 1.771, 1.761, 1.753, 1.746, 1.740, 1.734, 1.729, 1.725,
-  1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697,
+// One-sided 99% quantiles of Student's t distribution, by degrees of freedom.
+const T_99 = [
+  31.821, 6.965, 4.541, 3.747, 3.365, 3.143, 2.998, 2.896, 2.821, 2.764,
+  2.718, 2.681, 2.650, 2.624, 2.602, 2.583, 2.567, 2.552, 2.539, 2.528,
+  2.518, 2.508, 2.500, 2.492, 2.485, 2.479, 2.473, 2.467, 2.462, 2.457,
 ];
 
 /**
- * Whether the ratios show, at the 5% significance level, that the true ratio is
+ * Whether the ratios show, at the 1% significance level, that the true ratio is
  * at least `TOLERATED_RATIO`: a one-sided t-test on their logarithms, with the
  * null hypothesis that the geometric mean ratio is below it. A ratio is a
  * multiplicative change, hence the logarithms; rejecting the null is the same
- * as the one-sided 95% lower confidence bound of the geometric mean being at
+ * as the one-sided 99% lower confidence bound of the geometric mean being at
  * least `TOLERATED_RATIO`. It needs at least two ratios.
  *
  * @param {number[]} ratios
@@ -249,7 +249,7 @@ function rejectsRegression(ratios) {
   const logs = ratios.map(Math.log);
   const mean = logs.reduce((sum, value) => sum + value, 0) / n;
   const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1);
-  const t = T_95[n - 2] ?? 1.645;
+  const t = T_99[n - 2] ?? 2.326;
   return mean - t * Math.sqrt(variance / n) >= Math.log(TOLERATED_RATIO);
 }
 

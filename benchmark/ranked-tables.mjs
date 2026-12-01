@@ -27,7 +27,7 @@ export function formatSlowdown(hz, fastestHz) {
 export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
   'a range that spans 0%, such as [-3%, +5%], means the difference is within the run’s noise. ' +
-  '✅ means a one-sided t-test on the per-process ratios rejects, at the 5% level, ' +
+  '✅ means a one-sided t-test on the per-process ratios rejects, at the 1% level, ' +
   'that the current build is more than 5% slower.';
 
 /**
