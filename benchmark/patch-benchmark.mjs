@@ -50,6 +50,13 @@ const smolVersion = JSON.parse(readFileSync(join(rootDir, 'node_modules/smol-tom
 const importDist = (file) => import(pathToFileURL(join(rootDir, 'dist', file)).href);
 const current = await importDist('toml-patch.js');
 const lite = await importDist('patch-lite.js');
+// A separate instance of the current build, which the query string gives, for
+// the work around the measurements: building each fixture's updated document
+// and checking every implementation's output. Done with `current`, it ran the
+// current build's parser on inputs the baseline's never sees, so V8 optimized
+// the two identical builds differently, and the current build measured up to
+// 10% slower than the baseline on unchanged code.
+const helper = await import(`${pathToFileURL(join(rootDir, 'dist', 'toml-patch.js')).href}?helper`);
 
 const baselinePath = process.env.BENCH_BASELINE
   ? resolve(rootDir, process.env.BENCH_BASELINE)
@@ -154,7 +161,7 @@ const fixtures = scenarios.flatMap((scenario) => scenario.fixtures.map((fixture)
   scenario,
   key: `${scenario.id}:${fixture.name}`,
   updated: (() => {
-    const document = current.parse(fixture.source);
+    const document = helper.parse(fixture.source);
     fixture.update(document);
     return document;
   })(),
@@ -174,7 +181,7 @@ function adaptersFor(scenario) {
 function verifyFixture(fixture) {
   for (const adapter of adaptersFor(fixture.scenario)) {
     const output = adapter.run(fixture);
-    const actual = current.parse(output);
+    const actual = helper.parse(output);
     if (!isDeepStrictEqual(actual, fixture.updated)) {
       throw new Error(`${adapter.name} failed semantic validation for ${fixture.key}`);
     }
