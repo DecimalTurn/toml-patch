@@ -29,7 +29,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
 /** Processes per measurement; `BENCH_PROCESSES` overrides it for quick local runs. */
-export const PROCESSES = Number(process.env.BENCH_PROCESSES) || 5;
+export const PROCESSES = Number(process.env.BENCH_PROCESSES) || 10;
 /** Rounds each process times. */
 export const ROUNDS_PER_PROCESS = 3;
 
@@ -257,8 +257,8 @@ function rejectsRegression(ratios) {
  * The ratio of `name`'s rate to `otherName`'s, with the range its true value
  * falls in with about 95% confidence. The ratio is the median of the
  * per-process ratios, and the range comes from order statistics of them, so it
- * assumes nothing about how they are distributed: with 5 processes it spans the
- * smallest to the largest (94%), with 9 the 2nd to the 8th (96%).
+ * assumes nothing about how they are distributed: with 10 processes it spans
+ * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
  * `noRegression` is whether a one-sided t-test on the per-process ratios
  * rejects that `name` is more than 5% slower than `otherName`.
  *
