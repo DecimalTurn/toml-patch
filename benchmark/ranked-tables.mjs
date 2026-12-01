@@ -26,9 +26,9 @@ export function formatSlowdown(hz, fastestHz) {
 /** Explains the Change column, for the line under a report's title. */
 export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
-  'a range that spans 0%, such as [-3%, +5%], means the difference is within the run’s noise. ' +
-  '🟰 means an equivalence test (two one-sided t-tests) on the per-process ratios shows, ' +
-  'at the 10% level, that the change is within 5% either way; a run too noisy to show it gets none.';
+  '🟰 means that range spans 0%, such as [-3%, +5%]: the run detected no change. ' +
+  '⚠️ means a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, ' +
+  'a slowdown of more than 5%, because the run measured one or was too noisy to tell.';
 
 /**
  * Formats a ratio as a percent change, e.g. `+9%`. The sign is the change's
@@ -42,16 +42,19 @@ const formatPercent = (ratio) => {
 
 /**
  * Formats a throughput change as its confidence range, e.g. `[+0%, +9%]`,
- * after a 🟰 when the equivalence test shows a change within 5%. Without
- * a range, the change is the ratio of the two rates alone, e.g. `-9%`.
+ * after a 🟰 when the range includes no change and a ⚠️ when a slowdown of
+ * more than 5% is not ruled out, e.g. `🟰⚠️ [-12%, +9%]`. Without a range, the
+ * change is the ratio of the two rates alone, e.g. `-9%`.
  *
- * @param {{ ratio: number, low: number, high: number, noChange?: boolean } | undefined} range
+ * @param {{ ratio: number, low: number, high: number,
+ *   noChangeDetected?: boolean, possibleRegression?: boolean } | undefined} range
  * @param {number} fallbackRatio
  */
 function formatChange(range, fallbackRatio) {
   if (!range) return formatPercent(fallbackRatio);
+  const marks = `${range.noChangeDetected ? '🟰' : ''}${range.possibleRegression ? '⚠️' : ''}`;
   const interval = `[${formatPercent(range.low)}, ${formatPercent(range.high)}]`;
-  return range.noChange ? `🟰 ${interval}` : interval;
+  return marks ? `${marks} ${interval}` : interval;
 }
 
 /**
@@ -70,11 +73,12 @@ function formatChange(range, fallbackRatio) {
  * @param {Array<{ compareId: string, currentId: string }>} [options.changes] - Adds comparison
  *   mappings to the same percentage-change column.
  * @param {(currentId: string, compareId: string) =>
- *   { ratio: number, low: number, high: number, noChange?: boolean } | undefined} [options.changeFor] -
+ *   { ratio: number, low: number, high: number,
+ *     noChangeDetected?: boolean, possibleRegression?: boolean } | undefined} [options.changeFor] -
  *   Throughput ratio of the current row to its comparison row, from paired
- *   samples, with its confidence range, which the column shows, and whether
- *   the equivalence test shows a change within 5%, which adds a 🟰. The ratio
- *   of the two rows' rates is the fallback.
+ *   samples, with its confidence range, which the column shows. A range that
+ *   includes no change adds a 🟰, and a slowdown of more than 5% that is not
+ *   ruled out adds a ⚠️. The ratio of the two rows' rates is the fallback.
  * @returns {string} Markdown for the table, ending with a blank line.
  */
 export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [], changeFor }) {
