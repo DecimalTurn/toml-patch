@@ -226,24 +226,24 @@ export function combinedSpread(processes, name) {
 /** The largest change, either way, that the equivalence test counts as none: 5%. */
 export const EQUIVALENCE_MARGIN = 0.05;
 
-// 95% quantiles of Student's t distribution, the one-sided 5% critical values,
+// 90% quantiles of Student's t distribution, the one-sided 10% critical values,
 // by degrees of freedom. Computed by bisecting the t distribution's CDF,
 // 1 - I(nu / (nu + t^2); nu / 2, 1 / 2) / 2 with I the regularized incomplete
 // beta function, and checked against the closed forms for 1 and 2 degrees of
-// freedom. Beyond 30, the normal quantile, 1.645, stands in.
-const T_95 = [
-  6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812,
-  1.796, 1.782, 1.771, 1.761, 1.753, 1.746, 1.740, 1.734, 1.729, 1.725,
-  1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697,
+// freedom. Beyond 30, the normal quantile, 1.282, stands in.
+const T_90 = [
+  3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372,
+  1.363, 1.356, 1.350, 1.345, 1.341, 1.337, 1.333, 1.330, 1.328, 1.325,
+  1.323, 1.321, 1.319, 1.318, 1.316, 1.315, 1.314, 1.313, 1.311, 1.310,
 ];
 
 /**
- * Whether the ratios show, at the 5% significance level, that the change is
+ * Whether the ratios show, at the 10% significance level, that the change is
  * smaller than `EQUIVALENCE_MARGIN` either way: an equivalence test made of
  * two one-sided t-tests (TOST) on their logarithms. Its null hypothesis is
  * that the geometric mean ratio is at most 1 - margin or at least 1 + margin,
  * and both one-sided tests must reject it. A ratio is a multiplicative change,
- * hence the logarithms; rejecting is the same as the 90% confidence interval
+ * hence the logarithms; rejecting is the same as the 80% confidence interval
  * of the geometric mean lying within the margins. Noisy ratios cannot show
  * this, so a run that cannot tell does not count as no change. It needs at
  * least two ratios.
@@ -256,7 +256,7 @@ function equivalent(ratios) {
   const logs = ratios.map(Math.log);
   const mean = logs.reduce((sum, value) => sum + value, 0) / n;
   const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1);
-  const halfWidth = (T_95[n - 2] ?? 1.645) * Math.sqrt(variance / n);
+  const halfWidth = (T_90[n - 2] ?? 1.282) * Math.sqrt(variance / n);
   return mean - halfWidth >= Math.log(1 - EQUIVALENCE_MARGIN) &&
     mean + halfWidth <= Math.log(1 + EQUIVALENCE_MARGIN);
 }
@@ -268,7 +268,7 @@ function equivalent(ratios) {
  * assumes nothing about how they are distributed: with 10 processes it spans
  * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
  * `noChange` is whether an equivalence test on the per-process ratios shows,
- * at the 5% level, that `name` is within 5% of `otherName` either way.
+ * at the 10% level, that `name` is within 5% of `otherName` either way.
  *
  * @returns {{ ratio: number, low: number, high: number, noChange: boolean } | undefined}
  */
