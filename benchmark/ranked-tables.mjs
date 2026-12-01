@@ -27,9 +27,10 @@ export function formatSlowdown(hz, fastestHz) {
 export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
   '🟰 means that range includes 0%, such as [-3%, +5%]: the run detected no change. ' +
-  '⚠️ means a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, ' +
+  '🐌 means a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, ' +
   'a slowdown of more than 10%, and 🚀 a speedup of more than 10%, ' +
-  'because the run measured one or was too noisy to tell.';
+  'because the run measured one or was too noisy to tell. ' +
+  '😵‍💫, in place of both, means neither is ruled out: the run was too noisy to say anything.';
 
 /**
  * Formats a ratio as a percent change, e.g. `+9%`. The sign is the change's
@@ -43,10 +44,11 @@ const formatPercent = (ratio) => {
 
 /**
  * Formats a throughput change as its confidence range, e.g. `[+0%, +9%]`,
- * after a 🟰 when the range includes no change, a ⚠️ when a slowdown of more
+ * after a 🟰 when the range includes no change, a 🐌 when a slowdown of more
  * than 10% is not ruled out and a 🚀 when a speedup of more than 10% is not,
- * e.g. `🟰⚠️ [-20%, +5%]`. Without a range, the change is the ratio of the two
- * rates alone, e.g. `-9%`.
+ * e.g. `🟰🐌 [-20%, +5%]`. When neither is ruled out, a 😵‍💫 takes the place of
+ * both, as the run was too noisy to say anything, e.g. `🟰😵‍💫 [-25%, +25%]`.
+ * Without a range, the change is the ratio of the two rates alone, e.g. `-9%`.
  *
  * @param {{ ratio: number, low: number, high: number, noChangeDetected?: boolean,
  *   possibleSlowdown?: boolean, possibleSpeedup?: boolean } | undefined} range
@@ -54,10 +56,12 @@ const formatPercent = (ratio) => {
  */
 function formatChange(range, fallbackRatio) {
   if (!range) return formatPercent(fallbackRatio);
+  const either = range.possibleSlowdown && range.possibleSpeedup;
   const marks = [
     range.noChangeDetected && '🟰',
-    range.possibleSlowdown && '⚠️',
-    range.possibleSpeedup && '🚀',
+    either && '😵‍💫',
+    !either && range.possibleSlowdown && '🐌',
+    !either && range.possibleSpeedup && '🚀',
   ].filter(Boolean).join('');
   const interval = `[${formatPercent(range.low)}, ${formatPercent(range.high)}]`;
   return marks ? `${marks} ${interval}` : interval;
@@ -84,8 +88,8 @@ function formatChange(range, fallbackRatio) {
  *   Throughput ratio of the current row to its comparison row, from paired
  *   samples, with its confidence range, which the column shows. A range that
  *   includes no change adds a 🟰, and a slowdown or a speedup of more than 10%
- *   that is not ruled out adds a ⚠️ or a 🚀. The ratio of the two rows' rates
- *   is the fallback.
+ *   that is not ruled out adds a 🐌 or a 🚀, or a 😵‍💫 when both are not. The
+ *   ratio of the two rows' rates is the fallback.
  * @returns {string} Markdown for the table, ending with a blank line.
  */
 export function buildRankedTable({ heading, rows, includeRank = false, ratio, changes = [], changeFor }) {
