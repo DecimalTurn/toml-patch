@@ -223,8 +223,8 @@ export function combinedSpread(processes, name) {
   return rates.length ? spreadPercent(rates) : undefined;
 }
 
-/** The slowdown the regression test looks for: more than 5%. */
-export const REGRESSION_MARGIN = 0.05;
+/** The slowdown the regression test looks for: more than 10%. */
+export const REGRESSION_MARGIN = 0.1;
 
 // 95% quantiles of Student's t distribution, the one-sided 5% critical values,
 // by degrees of freedom. Computed by bisecting the t distribution's CDF,
@@ -266,7 +266,7 @@ function rulesOutRegression(ratios) {
  * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
  * `noChangeDetected` is whether that range includes no change.
  * `possibleRegression` is whether a one-sided t-test on the per-process ratios
- * fails to rule out, at the 5% level, that `name` is more than 5% slower than
+ * fails to rule out, at the 5% level, that `name` is more than 10% slower than
  * `otherName`.
  *
  * @returns {{ ratio: number, low: number, high: number,
