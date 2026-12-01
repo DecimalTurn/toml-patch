@@ -17,10 +17,10 @@
  *   fixture's `iterations`, so every run measures the same work. The baseline
  *   builds use the counts of the build they are compared with.
  * - Each fixture runs in rounds that time every implementation once, in a
- *   rotating order, from a collected heap. Starting each sample from a
- *   collected heap costs toml-patch about a third of its throughput relative
- *   to smol-toml; the budgets against smol-toml in thresholds.toml account for
- *   that.
+ *   rotating order, after a full collection. A full collection keeps the
+ *   comparisons of two toml-patch builds within a few percent, but costs
+ *   toml-patch part of its throughput relative to smol-toml; the budgets
+ *   against smol-toml in thresholds.toml account for that.
  * - A gate compares two implementations through the median of their per-round
  *   ratios, and the reported rate is the median of the rounds.
  * - A fixture that crosses its budget is measured again, twice, and fails only

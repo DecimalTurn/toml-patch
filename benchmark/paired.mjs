@@ -9,9 +9,8 @@
  * - Each round times every implementation once, in an order that rotates from
  *   round to round, so drift on the runner affects every implementation alike.
  * - Garbage is collected before each sample, so one implementation does not
- *   pay for the garbage another one left behind. Starting from a collected heap
- *   costs toml-patch, which allocates more, part of its throughput relative to
- *   smol-toml; comparisons of two toml-patch builds are not affected.
+ *   pay for the garbage another one left behind. The harness chooses between a
+ *   full and a minor collection; see `collectGarbage`.
  * - Two implementations are compared through the median of their per-round
  *   ratios, and the reported rate is the median of the rounds.
  */
@@ -24,13 +23,23 @@ let gc;
  * Collects garbage. `--expose-gc` cannot be passed through `pnpm run`, so the
  * flag is turned on here, and `gc` is fetched from a fresh context, where V8
  * defines it once the flag is set.
+ *
+ * A full collection also clears the long-lived garbage of the implementation
+ * timed before, which keeps the patch comparisons of two toml-patch builds on
+ * large documents within a few percent. It slows the calls that follow,
+ * though, more for toml-patch, which allocates more: on the small spec
+ * examples, it pushed the parse ratio against smol-toml from about 6x to 9-10x.
+ * A minor collection only clears short-lived garbage and measured the same as
+ * no collection at all.
+ *
+ * @param {'full' | 'minor'} collection
  */
-function collectGarbage() {
+function collectGarbage(collection) {
   if (!gc) {
     setFlagsFromString('--expose-gc');
     gc = runInNewContext('gc');
   }
-  gc();
+  gc({ type: collection === 'minor' ? 'minor' : 'major' });
 }
 
 /** Median of a list of numbers. */
@@ -47,15 +56,19 @@ export function spreadPercent(values) {
 }
 
 /**
- * Seconds that `count` calls of `run` take, starting from a collected heap.
+ * Seconds that `count` calls of `run` take, after a collection.
  *
- * A forced collection slows the calls right after it, and the more a call
- * allocates, the more it slows down. Untimed calls, a quarter of the sample,
- * let `run` recover before timing starts. A sample of fewer than four calls has
- * none: the garbage of a whole extra call would land in the timed one.
+ * Untimed calls, a quarter of the sample, let `run` recover from the
+ * collection and the implementation timed before it. A sample of fewer than
+ * four calls has none: the garbage of a whole extra call would land in the
+ * timed one.
+ *
+ * @param {() => unknown} run
+ * @param {number} count
+ * @param {'full' | 'minor'} [collection]
  */
-export function timeRuns(run, count) {
-  collectGarbage();
+export function timeRuns(run, count, collection = 'full') {
+  collectGarbage(collection);
   for (let i = 0; i < Math.floor(count / 4); i++) run();
   const start = process.hrtime.bigint();
   for (let i = 0; i < count; i++) run();
@@ -65,11 +78,15 @@ export function timeRuns(run, count) {
 /**
  * The number of calls of `run` that takes about `targetSeconds`, measured once.
  * Call it after warming `run` up.
+ *
+ * @param {() => unknown} run
+ * @param {number} targetSeconds
+ * @param {'full' | 'minor'} [collection]
  */
-export function calibrateIterations(run, targetSeconds) {
+export function calibrateIterations(run, targetSeconds, collection = 'full') {
   let count = 1;
   for (;;) {
-    const seconds = timeRuns(run, count);
+    const seconds = timeRuns(run, count, collection);
     if (seconds >= targetSeconds / 4 || count >= 1 << 20) {
       return Math.max(1, Math.round((count * targetSeconds) / seconds));
     }
@@ -84,15 +101,17 @@ export function calibrateIterations(run, targetSeconds) {
  * @param {Array<{ name: string, run: () => unknown, iterations: number }>} implementations
  *   Warmed-up implementations, each with the number of calls in one sample.
  * @param {number} rounds
+ * @param {{ collection?: 'full' | 'minor' }} [options] The collection before
+ *   each sample; full by default.
  * @returns {Map<string, number[]>}
  */
-export function measureRounds(implementations, rounds) {
+export function measureRounds(implementations, rounds, { collection = 'full' } = {}) {
   const samples = new Map(implementations.map(({ name }) => [name, []]));
   for (let round = 0; round < rounds; round++) {
     const offset = round % implementations.length;
     const order = [...implementations.slice(offset), ...implementations.slice(0, offset)];
     for (const { name, run, iterations } of order) {
-      samples.get(name).push(iterations / timeRuns(run, iterations));
+      samples.get(name).push(iterations / timeRuns(run, iterations, collection));
     }
   }
   return samples;

@@ -20,10 +20,12 @@
  *   --type <type>      Run only `parse` or `stringify`; defaults to both.
  *
  * Timing is paired (see paired.mjs): each fixture runs in rounds that time
- * every implementation once, in a rotating order, from a collected heap, and
- * comparisons use the median of the per-round ratios. A sample makes a fixed
- * number of calls, calibrated once per fixture on the current build; the
- * baseline and published versions make as many, so the comparison with them
+ * every implementation once, in a rotating order, after a minor garbage
+ * collection, and comparisons use the median of the per-round ratios. A full
+ * collection would slow toml-patch more than smol-toml; see paired.mjs. A sample
+ * makes a fixed number of calls, calibrated once per fixture on the current
+ * build; the baseline and published versions make as many, and the baseline's
+ * Temporal variant as many as the current one, so the comparison with them
  * measures the same work. A fixture that crosses its budget is measured again,
  * twice, and fails only when the median of the three slowdowns still crosses it.
  */
@@ -45,6 +47,7 @@ const BASELINE_IMPL = 'toml-patch (baseline)';
 const BASELINE_VERSION = process.env.BENCH_BASELINE_VERSION;
 const SMOL_TEMPORAL = 'smol-toml (Temporal)';
 const CURRENT_TEMPORAL = 'toml-patch (current, Temporal)';
+const BASELINE_TEMPORAL = 'toml-patch (baseline, Temporal)';
 const MARKDOWN_PATH = join(__dirname, '..', 'benchmark-fixtures.md');
 
 globalThis.Temporal ??= Temporal;
@@ -188,7 +191,7 @@ function createParseRunner(TOML, name) {
   if (name === 'smol-toml') return (toml) => TOML.parse(toml, { useLegacyDate: true, maxDepth: 1010 });
   if (name === SMOL_TEMPORAL) return (toml) => TOML.parse(toml, { useLegacyDate: false, maxDepth: 1010 });
   if (name === CURRENT_IMPL) return (toml) => TOML.parse(toml, { temporal: false });
-  if (name === CURRENT_TEMPORAL) return (toml) => TOML.parse(toml, { temporal: true });
+  if (name === CURRENT_TEMPORAL || name === BASELINE_TEMPORAL) return (toml) => TOML.parse(toml, { temporal: true });
   return (toml) => TOML.parse(toml);
 }
 
@@ -212,8 +215,9 @@ if (runStringify) {
 
 // Every runner of an operation: one per implementation, plus the Date and
 // Temporal parse variants, as in the upstream README. Published versions and
-// the baseline time as many calls per sample as the current build, so the
-// comparison with it measures the same work.
+// the baseline time as many calls per sample as the current build, and the
+// baseline's Temporal variant as many as the current one, so the comparison
+// with it measures the same work.
 const parseRunners = [];
 const stringifyRunners = [];
 for (const impl of IMPLEMENTATIONS) {
@@ -232,8 +236,13 @@ for (const impl of IMPLEMENTATIONS) {
     const parseNames = [impl.name];
     if (impl.name === 'smol-toml') parseNames.push(SMOL_TEMPORAL);
     if (impl.name === CURRENT_IMPL) parseNames.push(CURRENT_TEMPORAL);
+    if (impl.name === BASELINE_IMPL) parseNames.push(BASELINE_TEMPORAL);
     for (const name of parseNames) {
-      parseRunners.push({ name, countFrom, fn: createParseRunner(TOML, name) });
+      parseRunners.push({
+        name,
+        countFrom: name === BASELINE_TEMPORAL ? CURRENT_TEMPORAL : countFrom,
+        fn: createParseRunner(TOML, name),
+      });
     }
   }
   if (runStringify && typeof TOML.stringify === 'function') {
@@ -245,6 +254,9 @@ for (const impl of IMPLEMENTATIONS) {
 // takes longer than this is timed once per sample.
 const SAMPLE_SECONDS = 0.1;
 const LARGE_FIXTURE_BYTES = 1_000_000;
+// A full collection before each sample would slow toml-patch more than
+// smol-toml; see paired.mjs.
+const COLLECTION = 'minor';
 
 /**
  * Times every runner that handles `input` in paired rounds and returns each
@@ -264,7 +276,7 @@ function measureFixture({ name, large, input, iterations }, runners) {
       }
       for (let i = 0; i < (large ? 3 : 50); i++) run();
       // 0 stands for the count of the build named by `countFrom`.
-      iterations.set(runner.name, runner.countFrom ? 0 : calibrateIterations(run, SAMPLE_SECONDS));
+      iterations.set(runner.name, runner.countFrom ? 0 : calibrateIterations(run, SAMPLE_SECONDS, COLLECTION));
     }
     usable.push({ runner, run });
   }
@@ -273,8 +285,8 @@ function measureFixture({ name, large, input, iterations }, runners) {
     run,
     iterations: iterations.get(runner.name) ||
       iterations.get(runner.countFrom) ||
-      calibrateIterations(run, SAMPLE_SECONDS),
-  })), large ? 11 : 15);
+      calibrateIterations(run, SAMPLE_SECONDS, COLLECTION),
+  })), large ? 11 : 15, { collection: COLLECTION });
 }
 
 /**
@@ -323,6 +335,9 @@ function writeMarkdown() {
       ? `@decimalturn/toml-patch@${BASELINE_VERSION} (baseline)`
       : '@decimalturn/toml-patch (baseline)',
     [CURRENT_TEMPORAL]: '@decimalturn/toml-patch (Temporal, current)',
+    [BASELINE_TEMPORAL]: BASELINE_VERSION
+      ? `@decimalturn/toml-patch@${BASELINE_VERSION} (Temporal, baseline)`
+      : '@decimalturn/toml-patch (Temporal, baseline)',
     'smol-toml': `smol-toml@${smolVersion}`,
     [SMOL_TEMPORAL]: `smol-toml@${smolVersion} (Temporal)`,
     '@iarna/toml': `@iarna/toml@${JSON.parse(readFileSync(join(__dirname, '../submodules/iarna-toml/package.json'), 'utf8')).version}`,
@@ -341,6 +356,7 @@ function writeMarkdown() {
     const ids = [...new Set([
       ...IMPLEMENTATIONS.map(({ name }) => name),
       ...(benchmarkType === 'Parse' ? [SMOL_TEMPORAL, CURRENT_TEMPORAL] : []),
+      ...(benchmarkType === 'Parse' && comparisonName ? [BASELINE_TEMPORAL] : []),
     ])];
     return tableFixtures.map((fixture) => buildRankedTable({
       heading: `${benchmarkType === 'Parse' ? '📖' : '✍️'} ${benchmarkType}, ${fixture.title}`,
@@ -351,6 +367,9 @@ function writeMarkdown() {
       })),
       includeRank: true,
       ratio: comparisonName ? { compareId: comparisonName, currentId: CURRENT_IMPL } : undefined,
+      changes: benchmarkType === 'Parse' && comparisonName
+        ? [{ compareId: BASELINE_TEMPORAL, currentId: CURRENT_TEMPORAL }]
+        : [],
       changeFor: (currentId, compareId) =>
         pairedRatio(measured.get(fixture.name)?.samples, currentId, compareId),
     }));
