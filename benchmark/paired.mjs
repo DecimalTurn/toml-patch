@@ -223,8 +223,8 @@ export function combinedSpread(processes, name) {
   return rates.length ? spreadPercent(rates) : undefined;
 }
 
-/** The slowdown the regression test looks for: more than 10%. */
-export const REGRESSION_MARGIN = 0.1;
+/** The change the slowdown and speedup tests look for: more than 10%. */
+export const LARGE_CHANGE = 0.1;
 
 // 95% quantiles of Student's t distribution, the one-sided 5% critical values,
 // by degrees of freedom. Computed by bisecting the t distribution's CDF,
@@ -238,24 +238,26 @@ const T_95 = [
 ];
 
 /**
- * Whether the ratios rule out, at the 5% significance level, a slowdown of
- * more than `REGRESSION_MARGIN`: a one-sided t-test on their logarithms, with
- * the null hypothesis that the geometric mean ratio is below 1 - margin. A
- * ratio is a multiplicative change, hence the logarithms; rejecting the null
- * is the same as the one-sided 95% lower confidence bound of the geometric
- * mean being at least 1 - margin. Noisy ratios cannot rule it out. It needs at
- * least two ratios.
+ * One-sided 95% confidence bounds of the geometric mean ratio, from a t
+ * distribution fitted to the logarithms of the ratios. A ratio is a
+ * multiplicative change, hence the logarithms. The lower bound being at least
+ * 1 - `LARGE_CHANGE` is the same as a one-sided t-test rejecting, at the 5%
+ * level, the null hypothesis that the ratio is below it: a slowdown of more
+ * than 10%. The upper bound being at most 1 + `LARGE_CHANGE` rejects a speedup
+ * of more than 10% the same way. Noisy ratios cannot rule either out. It needs
+ * at least two ratios.
  *
  * @param {number[]} ratios
+ * @returns {{ lower: number, upper: number } | undefined}
  */
-function rulesOutRegression(ratios) {
+function meanBounds(ratios) {
   const n = ratios.length;
-  if (n < 2) return false;
+  if (n < 2) return undefined;
   const logs = ratios.map(Math.log);
   const mean = logs.reduce((sum, value) => sum + value, 0) / n;
   const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1);
-  const t = T_95[n - 2] ?? 1.645;
-  return mean - t * Math.sqrt(variance / n) >= Math.log(1 - REGRESSION_MARGIN);
+  const halfWidth = (T_95[n - 2] ?? 1.645) * Math.sqrt(variance / n);
+  return { lower: Math.exp(mean - halfWidth), upper: Math.exp(mean + halfWidth) };
 }
 
 /**
@@ -265,12 +267,12 @@ function rulesOutRegression(ratios) {
  * assumes nothing about how they are distributed: with 10 processes it spans
  * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
  * `noChangeDetected` is whether that range includes no change.
- * `possibleRegression` is whether a one-sided t-test on the per-process ratios
- * fails to rule out, at the 5% level, that `name` is more than 10% slower than
- * `otherName`.
+ * `possibleSlowdown` and `possibleSpeedup` are whether one-sided t-tests on
+ * the per-process ratios fail to rule out, at the 5% level, that `name` is
+ * more than 10% slower or faster than `otherName`.
  *
- * @returns {{ ratio: number, low: number, high: number,
- *   noChangeDetected: boolean, possibleRegression: boolean } | undefined}
+ * @returns {{ ratio: number, low: number, high: number, noChangeDetected: boolean,
+ *   possibleSlowdown: boolean, possibleSpeedup: boolean } | undefined}
  */
 export function combinedRatioRange(processes, name, otherName) {
   const ratios = processRatios(processes, name, otherName);
@@ -279,12 +281,14 @@ export function combinedRatioRange(processes, name, otherName) {
   const k = Math.max(0, Math.floor((sorted.length - 1.96 * Math.sqrt(sorted.length)) / 2));
   const low = sorted[k];
   const high = sorted[sorted.length - 1 - k];
+  const bounds = meanBounds(ratios);
   return {
     ratio: median(sorted),
     low,
     high,
     noChangeDetected: low <= 1 && high >= 1,
-    possibleRegression: !rulesOutRegression(ratios),
+    possibleSlowdown: !bounds || bounds.lower < 1 - LARGE_CHANGE,
+    possibleSpeedup: !bounds || bounds.upper > 1 + LARGE_CHANGE,
   };
 }
 
