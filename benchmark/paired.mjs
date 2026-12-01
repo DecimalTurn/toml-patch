@@ -223,36 +223,42 @@ export function combinedSpread(processes, name) {
   return rates.length ? spreadPercent(rates) : undefined;
 }
 
-// 99.5% quantiles of Student's t distribution, the two-sided 1% critical
-// values, by degrees of freedom. Computed by bisecting the t distribution's
-// CDF, 1 - I(nu / (nu + t^2); nu / 2, 1 / 2) / 2 with I the regularized
-// incomplete beta function, and checked against the closed forms for 1 and 2
-// degrees of freedom. Beyond 30, the normal quantile, 2.576, stands in.
-const T_995 = [
-  63.657, 9.925, 5.841, 4.604, 4.032, 3.707, 3.499, 3.355, 3.250, 3.169,
-  3.106, 3.055, 3.012, 2.977, 2.947, 2.921, 2.898, 2.878, 2.861, 2.845,
-  2.831, 2.819, 2.807, 2.797, 2.787, 2.779, 2.771, 2.763, 2.756, 2.750,
+/** The largest change, either way, that the equivalence test counts as none: 5%. */
+export const EQUIVALENCE_MARGIN = 0.05;
+
+// 99% quantiles of Student's t distribution, the one-sided 1% critical values,
+// by degrees of freedom. Computed by bisecting the t distribution's CDF,
+// 1 - I(nu / (nu + t^2); nu / 2, 1 / 2) / 2 with I the regularized incomplete
+// beta function, and checked against the closed forms for 1 and 2 degrees of
+// freedom. Beyond 30, the normal quantile, 2.326, stands in.
+const T_99 = [
+  31.821, 6.965, 4.541, 3.747, 3.365, 3.143, 2.998, 2.896, 2.821, 2.764,
+  2.718, 2.681, 2.650, 2.624, 2.602, 2.583, 2.567, 2.552, 2.539, 2.528,
+  2.518, 2.508, 2.500, 2.492, 2.485, 2.479, 2.473, 2.467, 2.462, 2.457,
 ];
 
 /**
- * Whether the ratios are consistent with no change: a two-sided t-test on
- * their logarithms, with the null hypothesis that the geometric mean ratio is
- * 1, does not reject it at the 1% significance level. A ratio is a
- * multiplicative change, hence the logarithms; not rejecting is the same as
- * the 99% confidence interval of the geometric mean including 1. Not
- * rejecting is not evidence of no change: the noisier the ratios, the more
- * easily a change goes undetected. It needs at least two ratios.
+ * Whether the ratios show, at the 1% significance level, that the change is
+ * smaller than `EQUIVALENCE_MARGIN` either way: an equivalence test made of
+ * two one-sided t-tests (TOST) on their logarithms. Its null hypothesis is
+ * that the geometric mean ratio is at most 1 - margin or at least 1 + margin,
+ * and both one-sided tests must reject it. A ratio is a multiplicative change,
+ * hence the logarithms; rejecting is the same as the 98% confidence interval
+ * of the geometric mean lying within the margins. Noisy ratios cannot show
+ * this, so a run that cannot tell does not count as no change. It needs at
+ * least two ratios.
  *
  * @param {number[]} ratios
  */
-function consistentWithNoChange(ratios) {
+function equivalent(ratios) {
   const n = ratios.length;
   if (n < 2) return false;
   const logs = ratios.map(Math.log);
   const mean = logs.reduce((sum, value) => sum + value, 0) / n;
   const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1);
-  const t = T_995[n - 2] ?? 2.576;
-  return Math.abs(mean) <= t * Math.sqrt(variance / n);
+  const halfWidth = (T_99[n - 2] ?? 2.326) * Math.sqrt(variance / n);
+  return mean - halfWidth >= Math.log(1 - EQUIVALENCE_MARGIN) &&
+    mean + halfWidth <= Math.log(1 + EQUIVALENCE_MARGIN);
 }
 
 /**
@@ -261,8 +267,8 @@ function consistentWithNoChange(ratios) {
  * per-process ratios, and the range comes from order statistics of them, so it
  * assumes nothing about how they are distributed: with 10 processes it spans
  * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
- * `noChange` is whether a two-sided t-test on the per-process ratios does not
- * reject, at the 1% level, that `name` and `otherName` are as fast.
+ * `noChange` is whether an equivalence test on the per-process ratios shows,
+ * at the 1% level, that `name` is within 5% of `otherName` either way.
  *
  * @returns {{ ratio: number, low: number, high: number, noChange: boolean } | undefined}
  */
@@ -275,7 +281,7 @@ export function combinedRatioRange(processes, name, otherName) {
     ratio: median(sorted),
     low: sorted[k],
     high: sorted[sorted.length - 1 - k],
-    noChange: consistentWithNoChange(ratios),
+    noChange: equivalent(ratios),
   };
 }
 
