@@ -16,15 +16,16 @@
  * - A sample runs a fixed number of operations, set per implementation in the
  *   fixture's `iterations`, so every run measures the same work. The baseline
  *   builds use the counts of the build they are compared with.
- * - Each fixture runs in rounds that time every implementation once, in a
- *   rotating order, after a full collection. A full collection keeps the
- *   comparisons of two toml-patch builds within a few percent, but costs
+ * - The script measures in several processes, which it starts itself. Each
+ *   times every fixture for a few rounds; a round times every implementation
+ *   once, in a rotating order, after a full collection. A full collection keeps
+ *   the comparisons of two toml-patch builds within a few percent, but costs
  *   toml-patch part of its throughput relative to smol-toml; the budgets
  *   against smol-toml in thresholds.toml account for that.
- * - A gate compares two implementations through the median of their per-round
- *   ratios, and the reported rate is the median of the rounds.
- * - A fixture that crosses its budget is measured again, twice, and fails only
- *   when the median of the three slowdowns still crosses it.
+ * - A gate compares two implementations through the median of their
+ *   per-process ratios, and the reported rate is the median of the processes.
+ * - A fixture that crosses its budget is measured in as many processes again,
+ *   and fails only when the median over all of them still crosses it.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,10 +34,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
 import { buildRankedTable, CHANGE_NOTE } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
-import { median, measureRounds, pairedRatioRange, pairedSlowdown, spreadPercent } from './paired.mjs';
+import {
+  combinedRate,
+  combinedRatioRange,
+  combinedSlowdown,
+  combinedSpread,
+  loadBaselineFirst,
+  measureRounds,
+  PROCESSES,
+  reportToParent,
+  ROUNDS_PER_PROCESS,
+  runProcesses,
+  workerTask,
+} from './paired.mjs';
 import { patchFixtures } from './patch-fixtures.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 const rootDir = join(__dirname, '..');
 const currentName = '@decimalturn/toml-patch (current)';
 const liteName = 'toml-patch-lite';
@@ -46,17 +60,6 @@ const baselineLiteName = 'toml-patch-lite (baseline)';
 const defaultImplementations = ['full', 'lite', 'smol', 'baseline', 'baseline-lite'];
 const baselineVersion = process.env.BENCH_BASELINE_VERSION;
 const smolVersion = JSON.parse(readFileSync(join(rootDir, 'node_modules/smol-toml/package.json'), 'utf8')).version;
-
-const importDist = (file) => import(pathToFileURL(join(rootDir, 'dist', file)).href);
-const current = await importDist('toml-patch.js');
-const lite = await importDist('patch-lite.js');
-// A separate instance of the current build, which the query string gives, for
-// the work around the measurements: building each fixture's updated document
-// and checking every implementation's output. Done with `current`, it ran the
-// current build's parser on inputs the baseline's never sees, so V8 optimized
-// the two identical builds differently, and the current build measured up to
-// 10% slower than the baseline on unchanged code.
-const helper = await import(`${pathToFileURL(join(rootDir, 'dist', 'toml-patch.js')).href}?helper`);
 
 const baselinePath = process.env.BENCH_BASELINE
   ? resolve(rootDir, process.env.BENCH_BASELINE)
@@ -68,12 +71,32 @@ const baselineLitePath = baselinePath ? join(dirname(baselinePath), 'patch-lite.
 if (baselineLitePath && !existsSync(baselineLitePath)) {
   throw new Error(`Baseline lite build not found: ${baselineLitePath}`);
 }
-const baseline = baselinePath
-  ? await import(pathToFileURL(baselinePath).href)
-  : undefined;
-const baselineLite = baselineLitePath
-  ? await import(pathToFileURL(baselineLitePath).href)
-  : undefined;
+
+// Every other measuring process loads the baseline builds first, so load order
+// cannot favor one side of the comparison.
+/** @type {Record<string, string | undefined>} */
+const buildPaths = {
+  current: join(rootDir, 'dist', 'toml-patch.js'),
+  lite: join(rootDir, 'dist', 'patch-lite.js'),
+  baseline: baselinePath,
+  baselineLite: baselineLitePath,
+};
+const loadOrder = loadBaselineFirst
+  ? ['baseline', 'baselineLite', 'current', 'lite']
+  : ['current', 'lite', 'baseline', 'baselineLite'];
+/** @type {Record<string, any>} */
+const builds = {};
+for (const key of loadOrder) {
+  builds[key] = buildPaths[key] ? await import(pathToFileURL(buildPaths[key]).href) : undefined;
+}
+const { current, lite, baseline, baselineLite } = builds;
+// A separate instance of the current build, which the query string gives, for
+// the work around the measurements: building each fixture's updated document
+// and checking every implementation's output. Done with `current`, it ran the
+// current build's parser on inputs the baseline's never sees, so V8 optimized
+// the two identical builds differently, and the current build measured up to
+// 10% slower than the baseline on unchanged code.
+const helper = await import(`${pathToFileURL(join(rootDir, 'dist', 'toml-patch.js')).href}?helper`);
 
 // Gates comparing the current full and lite builds with the same builds of the
 // base branch. Their budgets live under `<operation>.baseline` and
@@ -86,15 +109,14 @@ const baselineThresholds = (operation) => [
 
 // Each scenario takes its fixtures from patch-fixtures.mjs, which the CodSpeed
 // benchmarks share. Implementations and reporting are shared, so adding a new
-// workload does not require new runners. A fixture is timed in `rounds` rounds,
-// and a sample runs the operation `iterations[implementation]` times.
+// workload does not require new runners. A sample runs the operation
+// `iterations[implementation]` times.
 const scenarios = [
   {
     id: 'in-place-edit',
     title: 'Edit existing scalar values',
     description: 'Change several existing root and nested scalar values.',
     implementations: defaultImplementations,
-    rounds: 15,
     thresholds: [
       { suite: 'fixtures.patch', operation: 'in-place-edit' },
       ...baselineThresholds('in-place-edit'),
@@ -106,7 +128,6 @@ const scenarios = [
     title: 'Edit an unrelated scalar with many top-level AOT scopes',
     description: 'Change one root value while each named AOT owns a nested subtable.',
     implementations: defaultImplementations,
-    rounds: 11,
     thresholds: [
       {
         suite: 'fixtures.patch',
@@ -178,6 +199,39 @@ function adaptersFor(scenario) {
     .filter(Boolean);
 }
 
+/**
+ * Times every implementation of a fixture for this process's rounds, after a
+ * warm-up, and returns each one's rate per round (operations per second).
+ *
+ * @param {any} fixture
+ * @param {Array<{ name: string, iterations: string, run: (fixture: any) => unknown }>} scenarioAdapters
+ */
+function measureFixture(fixture, scenarioAdapters) {
+  const implementations = scenarioAdapters.map((adapter) => {
+    const iterations = fixture.iterations?.[adapter.iterations];
+    if (!Number.isInteger(iterations) || iterations < 1) {
+      throw new Error(`${fixture.key} has no iteration count for ${adapter.name}`);
+    }
+    for (let i = 0; i < 3; i++) adapter.run(fixture);
+    return { name: adapter.name, iterations, run: () => adapter.run(fixture) };
+  });
+  return measureRounds(implementations);
+}
+
+// A measuring process times the fixtures its task names and hands the samples
+// to the parent, which does everything else.
+if (workerTask) {
+  const { only } = workerTask;
+  const measured = new Map();
+  for (const fixture of fixtures) {
+    if (only && only.key !== fixture.key) continue;
+    const scenarioAdapters = adaptersFor(fixture.scenario)
+      .filter((adapter) => !only || only.names.includes(adapter.name));
+    measured.set(fixture.key, measureFixture(fixture, scenarioAdapters));
+  }
+  reportToParent(measured);
+}
+
 function verifyFixture(fixture) {
   for (const adapter of adaptersFor(fixture.scenario)) {
     const output = adapter.run(fixture);
@@ -195,37 +249,23 @@ if (process.argv.includes('--verify-only')) {
   process.exit(0);
 }
 
-/**
- * Times every implementation of a fixture in rounds, after a warm-up, and
- * returns each one's rate per round (operations per second).
- *
- * @param {any} fixture
- * @param {Array<{ name: string, iterations: string, run: (fixture: any) => unknown }>} scenarioAdapters
- */
-function measureFixture(fixture, scenarioAdapters) {
-  const implementations = scenarioAdapters.map((adapter) => {
-    const iterations = fixture.iterations?.[adapter.iterations];
-    if (!Number.isInteger(iterations) || iterations < 1) {
-      throw new Error(`${fixture.key} has no iteration count for ${adapter.name}`);
-    }
-    for (let i = 0; i < 3; i++) adapter.run(fixture);
-    return { name: adapter.name, iterations, run: () => adapter.run(fixture) };
-  });
-  return measureRounds(implementations, fixture.scenario.rounds);
-}
+const scriptArgs = process.argv.slice(2);
+console.log(`Measuring in ${PROCESSES} processes of ${ROUNDS_PER_PROCESS} rounds each.`);
+const runs = runProcesses(__filename, scriptArgs);
+/** Per fixture key, what each process measured. */
+const processesByFixture = new Map(fixtures.map((fixture) => [fixture.key, runs.map((run) => run.get(fixture.key))]));
 
-const samplesByFixture = new Map();
 const rates = new Map();
 for (const fixture of fixtures) {
   console.log(`${fixture.scenario.id} ${fixture.name}`);
-  const samples = measureFixture(fixture, adaptersFor(fixture.scenario));
-  samplesByFixture.set(fixture.key, samples);
-  for (const [name, values] of samples) {
-    const hz = median(values);
-    rates.set(`${adapterKeyForName(name)}:${fixture.key}`, hz);
+  const processes = processesByFixture.get(fixture.key);
+  for (const adapter of adaptersFor(fixture.scenario)) {
+    const hz = combinedRate(processes, adapter.name);
+    rates.set(`${adapterKeyForName(adapter.name)}:${fixture.key}`, hz);
     console.log(
-      `  ${name} x ${hz.toLocaleString('en-US', { maximumFractionDigits: hz < 100 ? 2 : 0 })} ops/sec ` +
-      `±${spreadPercent(values).toFixed(2)}% (median of ${values.length} rounds)`
+      `  ${adapter.name} x ${hz.toLocaleString('en-US', { maximumFractionDigits: hz < 100 ? 2 : 0 })} ops/sec ` +
+      `±${combinedSpread(processes, adapter.name).toFixed(2)}% ` +
+      `(median of ${processes.length} processes × ${ROUNDS_PER_PROCESS} rounds)`
     );
   }
 }
@@ -237,8 +277,6 @@ function adapterKeyForName(name) {
 let thresholdFailed = false;
 for (const scenario of scenarios.filter((item) => item.thresholds)) {
   for (const { suite, operation, currentName: thresholdCurrentName = currentName } of scenario.thresholds) {
-    const fixtureFor = (fixtureName) =>
-      fixtures.find((fixture) => fixture.key === `${scenario.id}:${fixtureName}`);
     const failed = checkThresholds({
       suite,
       currentName: thresholdCurrentName,
@@ -248,14 +286,13 @@ for (const scenario of scenarios.filter((item) => item.thresholds)) {
         hzFor: (implementation, fixtureName) =>
           rates.get(`${adapterKeyForName(implementation)}:${scenario.id}:${fixtureName}`),
         slowdownFor: (current, reference, fixtureName) =>
-          pairedSlowdown(samplesByFixture.get(`${scenario.id}:${fixtureName}`), current, reference),
+          combinedSlowdown(processesByFixture.get(`${scenario.id}:${fixtureName}`), current, reference),
         recheck: (current, reference, fixtureName) => {
-          const fixture = fixtureFor(fixtureName);
-          const first = pairedSlowdown(samplesByFixture.get(fixture.key), current, reference);
-          const pair = adaptersFor(scenario).filter((adapter) =>
-            adapter.name === current || adapter.name === reference);
-          const again = [0, 1].map(() => pairedSlowdown(measureFixture(fixture, pair), current, reference));
-          return median([first, ...again]);
+          const key = `${scenario.id}:${fixtureName}`;
+          const again = runProcesses(__filename, scriptArgs, { only: { key, names: [current, reference] } },
+            PROCESSES, PROCESSES);
+          return combinedSlowdown([...processesByFixture.get(key), ...again.map((run) => run.get(key))],
+            current, reference);
         },
       }],
     });
@@ -309,8 +346,8 @@ for (const scenario of scenarios) {
         { compareId: 'baseline', currentId: 'full' },
         { compareId: 'baseline-lite', currentId: 'lite' },
       ] : [],
-      changeFor: (currentId, compareId) => pairedRatioRange(
-        samplesByFixture.get(key), nameById.get(currentId), nameById.get(compareId)),
+      changeFor: (currentId, compareId) => combinedRatioRange(
+        processesByFixture.get(key), nameById.get(currentId), nameById.get(compareId)),
     }));
   }
 }

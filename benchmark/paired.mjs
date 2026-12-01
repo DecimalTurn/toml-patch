@@ -11,11 +11,39 @@
  * - Garbage is collected before each sample, so one implementation does not
  *   pay for the garbage another one left behind. The harness chooses between a
  *   full and a minor collection; see `collectGarbage`.
- * - Two implementations are compared through the median of their per-round
- *   ratios, and the reported rate is the median of the rounds.
+ * - Measurements run in several processes, a few rounds each. V8 compiles each
+ *   loaded copy of the code on its own, so two identical builds in one process
+ *   can differ by several percent for the whole process, in a direction that
+ *   changes from one process to the next. The process is therefore the unit:
+ *   a comparison is the median of the per-process ratios, each the median of
+ *   that process's per-round ratios, and its confidence range comes from the
+ *   spread between processes. Processes alternate which builds they load
+ *   first and the direction of the rotation, and the rotation continues from
+ *   one process to the next.
  */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+
+/** Processes per measurement; `BENCH_PROCESSES` overrides it for quick local runs. */
+export const PROCESSES = Number(process.env.BENCH_PROCESSES) || 5;
+/** Rounds each process times. */
+export const ROUNDS_PER_PROCESS = 3;
+
+/**
+ * In a measuring process, the task its parent gave it:
+ * `{ index, firstRound, output, only? }`, where `only` restricts it to one
+ * fixture and some implementations. `undefined` in the parent.
+ */
+export const workerTask = process.env.BENCH_WORKER_TASK
+  ? JSON.parse(process.env.BENCH_WORKER_TASK)
+  : undefined;
+
+/** Whether this process loads the baseline builds before the current ones. */
+export const loadBaselineFirst = (workerTask?.index ?? 0) % 2 === 1;
 
 let gc;
 
@@ -95,21 +123,24 @@ export function calibrateIterations(run, targetSeconds, collection = 'full') {
 }
 
 /**
- * Times implementations in `rounds` rounds and returns each one's rate per
- * round, in operations per second, keyed by name.
+ * Times implementations for this process's rounds and returns each one's rate
+ * per round, in operations per second, keyed by name.
  *
  * @param {Array<{ name: string, run: () => unknown, iterations: number }>} implementations
  *   Warmed-up implementations, each with the number of calls in one sample.
- * @param {number} rounds
  * @param {{ collection?: 'full' | 'minor' }} [options] The collection before
  *   each sample; full by default.
  * @returns {Map<string, number[]>}
  */
-export function measureRounds(implementations, rounds, { collection = 'full' } = {}) {
+export function measureRounds(implementations, { collection = 'full' } = {}) {
+  const firstRound = workerTask?.firstRound ?? 0;
   const samples = new Map(implementations.map(({ name }) => [name, []]));
-  for (let round = 0; round < rounds; round++) {
-    const offset = round % implementations.length;
-    const order = [...implementations.slice(offset), ...implementations.slice(0, offset)];
+  // A rotation keeps each implementation after the same neighbor; every other
+  // process rotates the reversed list, so each follows both of its neighbors.
+  const list = loadBaselineFirst ? [...implementations].reverse() : implementations;
+  for (let round = firstRound; round < firstRound + ROUNDS_PER_PROCESS; round++) {
+    const offset = round % list.length;
+    const order = [...list.slice(offset), ...list.slice(0, offset)];
     for (const { name, run, iterations } of order) {
       samples.get(name).push(iterations / timeRuns(run, iterations, collection));
     }
@@ -117,41 +148,99 @@ export function measureRounds(implementations, rounds, { collection = 'full' } =
   return samples;
 }
 
-/** Per-round ratios of `name`'s rate to `otherName`'s, or `undefined`. */
-function roundRatios(samples, name, otherName) {
+/**
+ * Runs `count` measuring processes of the script at `scriptPath`, one after
+ * another, and returns what each one measured: a Map from fixture key to the
+ * per-round rates of each implementation.
+ *
+ * @param {string} scriptPath
+ * @param {string[]} args Arguments for the script.
+ * @param {{ only?: { key: string, names: string[] } }} [task]
+ * @param {number} [count]
+ * @param {number} [firstIndex] Index of the first process, so that a later
+ *   batch continues the alternation and the rotation of an earlier one.
+ * @returns {Array<Map<string, Map<string, number[]>>>}
+ */
+export function runProcesses(scriptPath, args, task = {}, count = PROCESSES, firstIndex = 0) {
+  const dir = mkdtempSync(join(tmpdir(), 'toml-patch-bench-'));
+  try {
+    return Array.from({ length: count }, (_, i) => {
+      const index = firstIndex + i;
+      const output = join(dir, `${index}.json`);
+      const result = spawnSync(process.execPath, [...process.execArgv, scriptPath, ...args], {
+        stdio: ['ignore', 'inherit', 'inherit'],
+        env: {
+          ...process.env,
+          BENCH_WORKER_TASK: JSON.stringify({ ...task, index, firstRound: index * ROUNDS_PER_PROCESS, output }),
+        },
+      });
+      if (result.status !== 0) {
+        throw new Error(`Benchmark process ${index} failed with exit code ${result.status}`);
+      }
+      const measured = JSON.parse(readFileSync(output, 'utf8'));
+      return new Map(Object.entries(measured).map(([key, byName]) => [key, new Map(Object.entries(byName))]));
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * In a measuring process, hands what it measured to the parent and exits.
+ *
+ * @param {Map<string, Map<string, number[]>>} measured
+ */
+export function reportToParent(measured) {
+  const plain = Object.fromEntries([...measured].map(([key, byName]) => [key, Object.fromEntries(byName)]));
+  writeFileSync(workerTask.output, JSON.stringify(plain));
+  process.exit(0);
+}
+
+/** Median of one process's per-round ratios of `name`'s rate to `otherName`'s. */
+function processRatio(samples, name, otherName) {
   const rates = samples?.get(name);
   const otherRates = samples?.get(otherName);
   if (!rates?.length || !otherRates?.length) return undefined;
-  return rates.map((rate, round) => rate / otherRates[round]);
+  return median(rates.map((rate, round) => rate / otherRates[round]));
+}
+
+/** Per-process ratios of `name`'s rate to `otherName`'s. */
+function processRatios(processes, name, otherName) {
+  return (processes ?? [])
+    .map((samples) => processRatio(samples, name, otherName))
+    .filter((ratio) => ratio !== undefined);
+}
+
+/** An implementation's rate: the median of its per-process median rates. */
+export function combinedRate(processes, name) {
+  const rates = processes.map((samples) => samples.get(name)).filter(Boolean).map(median);
+  return rates.length ? median(rates) : undefined;
+}
+
+/** Spread of an implementation's per-process median rates, in percent. */
+export function combinedSpread(processes, name) {
+  const rates = processes.map((samples) => samples.get(name)).filter(Boolean).map(median);
+  return rates.length ? spreadPercent(rates) : undefined;
 }
 
 /**
- * Median of the per-round ratios of `name`'s rate to `otherName`'s, or
- * `undefined` when either was not measured.
- */
-export function pairedRatio(samples, name, otherName) {
-  const ratios = roundRatios(samples, name, otherName);
-  return ratios && median(ratios);
-}
-
-/**
- * The paired ratio with the range its true value falls in with about 95%
- * confidence. The range comes from order statistics of the per-round ratios,
- * so it assumes nothing about how they are distributed: with 15 rounds it
- * spans the 4th to the 12th smallest ratio (96.5%), with 11 rounds the 3rd to
- * the 9th (93.5%).
+ * The ratio of `name`'s rate to `otherName`'s, with the range its true value
+ * falls in with about 95% confidence. The ratio is the median of the
+ * per-process ratios, and the range comes from order statistics of them, so it
+ * assumes nothing about how they are distributed: with 5 processes it spans the
+ * smallest to the largest (94%), with 9 the 2nd to the 8th (96%).
  *
  * @returns {{ ratio: number, low: number, high: number } | undefined}
  */
-export function pairedRatioRange(samples, name, otherName) {
-  const ratios = roundRatios(samples, name, otherName);
-  if (!ratios) return undefined;
-  const sorted = [...ratios].sort((a, b) => a - b);
+export function combinedRatioRange(processes, name, otherName) {
+  const sorted = processRatios(processes, name, otherName).sort((a, b) => a - b);
+  if (!sorted.length) return undefined;
   const k = Math.max(0, Math.floor((sorted.length - 1.96 * Math.sqrt(sorted.length)) / 2));
   return { ratio: median(sorted), low: sorted[k], high: sorted[sorted.length - 1 - k] };
 }
 
-/** Median of the per-round slowdowns of `currentName` against `referenceName`. */
-export function pairedSlowdown(samples, currentName, referenceName) {
-  return pairedRatio(samples, referenceName, currentName);
+/** How many times slower `currentName` is than `referenceName`, over the processes. */
+export function combinedSlowdown(processes, currentName, referenceName) {
+  const ratios = processRatios(processes, referenceName, currentName);
+  return ratios.length ? median(ratios) : undefined;
 }

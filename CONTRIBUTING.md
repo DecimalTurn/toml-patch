@@ -169,11 +169,14 @@ pnpm run build
 BENCH_BASELINE=path/to/base/dist/toml-patch.js pnpm run bench:patch
 ```
 
-Both harnesses time in pairs, through `benchmark/paired.mjs`. Each fixture runs
-in rounds of fixed-size samples, every implementation once per round in a
-rotating order, and the gates compare the median of the per-round ratios. A
-fixture that crosses its budget is measured twice more before the gate fails.
-The patch fixtures live in `benchmark/patch-fixtures.mjs`. Timings on a shared
+Both harnesses time in pairs, through `benchmark/paired.mjs`. They measure in 5
+separate Node processes, which they start themselves, because V8 can optimize
+two identical builds differently within one process. Each process times every
+fixture in a few rounds of fixed-size samples, every implementation once per
+round in a rotating order, and the gates compare the median of the per-process
+ratios. A fixture that crosses its budget is measured in 5 more processes
+before the gate fails. Set `BENCH_PROCESSES` to use fewer processes for a quick
+local run. The patch fixtures live in `benchmark/patch-fixtures.mjs`. Timings on a shared
 CI runner still vary by a few percent between identical builds, so the gates
 against the base branch allow 1.3×.
 
