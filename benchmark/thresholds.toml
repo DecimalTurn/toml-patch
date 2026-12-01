@@ -32,18 +32,15 @@ maxSlowdown = 5
 reference = "toml-patch-lite"
 
 [fixtures.patch.aot-unrelated-scalar-edit]
-maxSlowdown = 6
+maxSlowdown = 5.5
 reference = "toml-patch-lite"
 
 [fixtures.patch.aot-unrelated-scalar-edit.fixtures.aot-scopes-1024]
 maxSlowdown = 7.5
 
 [fixtures.patch.aot-unrelated-scalar-edit.lite]
-maxSlowdown = 18
+maxSlowdown = 16
 reference = "smol-toml"
-
-[fixtures.patch.aot-unrelated-scalar-edit.lite.fixtures.aot-scopes-64]
-maxSlowdown = 20
 
 # The current full and lite builds against the same builds of the base branch,
 # from paired samples in the same run. The budget leaves room for runner noise
