@@ -87,8 +87,14 @@ export function getThresholdReference({
  * @param {Array<{
  *   name: string,
  *   fixtures: string[],
- *   hzFor: (impl: string, fixture: string) => number | undefined
- * }>} options.operations Operations to check, in report order.
+ *   hzFor: (impl: string, fixture: string) => number | undefined,
+ *   slowdownFor?: (current: string, reference: string, fixture: string) => number | undefined,
+ *   recheck?: (current: string, reference: string, fixture: string) => number | undefined
+ * }>} options.operations Operations to check, in report order. `slowdownFor`
+ *   gives the slowdown from paired samples when the harness has them; the
+ *   ratio of the `hzFor` rates is the fallback. `recheck` re-measures a fixture
+ *   whose slowdown crosses its budget and returns the slowdown to judge
+ *   instead, so a single noisy measurement does not fail the gate.
  * @param {string} [options.thresholdsPath] Path of the thresholds TOML file.
  * @returns {boolean} `true` when at least one threshold was crossed.
  */
@@ -110,7 +116,7 @@ export function checkThresholds({
 
   let failed = false;
 
-  for (const { name, fixtures, hzFor } of operations) {
+  for (const { name, fixtures, hzFor, slowdownFor, recheck } of operations) {
     const operationThresholds = readSuite(suiteThresholds, name);
     const hasThreshold = fixtures.some((fixture) =>
       typeof operationThresholds.fixtures?.[fixture]?.maxSlowdown === 'number' ||
@@ -141,12 +147,26 @@ export function checkThresholds({
         continue;
       }
 
-      const slowdown = reference / current;
+      let slowdown = slowdownFor?.(currentName, referenceName, fixture) ?? reference / current;
+      let rechecked = false;
+      if (slowdown > maxSlowdown && recheck) {
+        const confirmed = recheck(currentName, referenceName, fixture);
+        if (confirmed !== undefined) {
+          console.log(
+            `  ↻ ${name} ${fixture} measured ${slowdown.toFixed(2)}x against a ${maxSlowdown}x budget; re-measuring`
+          );
+          slowdown = confirmed;
+          rechecked = true;
+        }
+      }
       const ok = slowdown <= maxSlowdown;
       if (!ok) failed = true;
 
+      const comparison = slowdown >= 1
+        ? `${slowdown.toFixed(2)}x slower than`
+        : `${(1 / slowdown).toFixed(2)}x faster than`;
       console.log(
-        `  ${ok ? '✅' : '❌'} ${currentName} is ${slowdown.toFixed(1)}x slower than ${referenceName} for ${name} ${fixture} (max ${maxSlowdown}x)`
+        `  ${ok ? '✅' : '❌'} ${currentName} is ${comparison} ${referenceName} for ${name} ${fixture} (max ${maxSlowdown}x slower)${rechecked ? ', after re-measuring' : ''}`
       );
     }
   }

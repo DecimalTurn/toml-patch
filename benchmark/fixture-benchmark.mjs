@@ -18,19 +18,42 @@
  *   --versions <list>  Comma-separated published toml-patch versions to also
  *                      benchmark (installed to .bench-cache on first use).
  *   --type <type>      Run only `parse` or `stringify`; defaults to both.
+ *
+ * Timing is paired (see paired.mjs). The script measures in several processes,
+ * which it starts itself. Each times every fixture for a few rounds; a round
+ * times every implementation once, in a rotating order, after a minor garbage
+ * collection. A full collection would slow toml-patch more than smol-toml; see
+ * paired.mjs. Comparisons use the median of the per-process ratios. A sample
+ * makes a fixed number of calls, calibrated per fixture on the current build;
+ * the baseline and published versions make as many, and the baseline's Temporal
+ * variant as many as the current one, so the comparison with them measures the
+ * same work. A fixture that crosses its budget is measured in as many processes
+ * again, and fails only when the median over all of them still crosses it.
  */
 
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { execSync } from 'child_process';
-import Benchmark from 'benchmark';
 import mri from 'mri';
 import { Temporal } from '@js-temporal/polyfill';
 import { checkThresholds } from './check-thresholds.mjs';
 import { buildRankedTable, buildReport } from './ranked-tables.mjs';
+import {
+  calibrateIterations,
+  combinedRate,
+  combinedRatioRange,
+  combinedSlowdown,
+  combinedSpread,
+  loadBaselineFirst,
+  measureRounds,
+  PROCESSES,
+  reportToParent,
+  ROUNDS_PER_PROCESS,
+  runProcesses,
+  workerTask,
+} from './paired.mjs';
 
-const { Suite } = Benchmark;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const CURRENT_IMPL = 'toml-patch (current)';
@@ -38,6 +61,7 @@ const BASELINE_IMPL = 'toml-patch (baseline)';
 const BASELINE_VERSION = process.env.BENCH_BASELINE_VERSION;
 const SMOL_TEMPORAL = 'smol-toml (Temporal)';
 const CURRENT_TEMPORAL = 'toml-patch (current, Temporal)';
+const BASELINE_TEMPORAL = 'toml-patch (baseline, Temporal)';
 const MARKDOWN_PATH = join(__dirname, '..', 'benchmark-fixtures.md');
 
 globalThis.Temporal ??= Temporal;
@@ -100,7 +124,8 @@ function installPackageToCache(packageName, version) {
   const modulePath = join(versionDir, 'node_modules', packageName);
   const spec = version ? `${packageName}@${version}` : packageName;
 
-  if (version !== 'latest' && existsSync(modulePath)) {
+  // A measuring process uses what its parent installed.
+  if ((version !== 'latest' || workerTask) && existsSync(modulePath)) {
     return modulePath;
   }
   if (version === 'latest' && existsSync(versionDir)) {
@@ -181,24 +206,9 @@ function createParseRunner(TOML, name) {
   if (name === 'smol-toml') return (toml) => TOML.parse(toml, { useLegacyDate: true, maxDepth: 1010 });
   if (name === SMOL_TEMPORAL) return (toml) => TOML.parse(toml, { useLegacyDate: false, maxDepth: 1010 });
   if (name === CURRENT_IMPL) return (toml) => TOML.parse(toml, { temporal: false });
-  if (name === CURRENT_TEMPORAL) return (toml) => TOML.parse(toml, { temporal: true });
+  if (name === CURRENT_TEMPORAL || name === BASELINE_TEMPORAL) return (toml) => TOML.parse(toml, { temporal: true });
   return (toml) => TOML.parse(toml);
 }
-
-/** Runs a Benchmark.js suite to completion and returns a Map of name -> hz. */
-async function runSuite(suite) {
-  const hzByName = new Map();
-  await new Promise((done) => {
-    suite
-      .on('cycle', (event) => hzByName.set(event.target.name, event.target.hz))
-      .on('complete', () => done())
-      .run({ async: true });
-  });
-  return hzByName;
-}
-
-const parseResults = [];
-const stringifyResults = [];
 
 // Match the smol-toml README: every implementation stringifies the same object,
 // parsed by smol-toml with legacy Date values. A fixture smol-toml cannot parse
@@ -218,80 +228,147 @@ if (runStringify) {
   }
 }
 
-for (const impl of IMPLEMENTATIONS) {
-  let TOML;
-  try {
-    TOML = await loadModule(impl.path);
-  } catch (error) {
-    console.error(`Skipping ${impl.name}: could not load (${error.message})`);
-    continue;
+// A sample lasts about this long for the fastest-running fixtures; a call that
+// takes longer than this is timed once per sample.
+const SAMPLE_SECONDS = 0.1;
+const LARGE_FIXTURE_BYTES = 1_000_000;
+// A full collection before each sample would slow toml-patch more than
+// smol-toml; see paired.mjs.
+const COLLECTION = 'minor';
+
+/** The fixtures of each operation, with the input its runners take. */
+const operations = [
+  ...(runParse ? [{ name: 'parse', fixtures: FIXTURES.map((fixture) => ({ ...fixture, input: fixture.data })) }] : []),
+  ...(runStringify ? [{ name: 'stringify', fixtures: parsedFixtures.map((fixture) => ({ ...fixture, input: fixture.value })) }] : []),
+];
+
+// A measuring process loads the implementations, times the fixtures its task
+// names and hands the samples to the parent, which does everything else.
+if (workerTask) {
+  // Every other process loads the baseline before the current build, so load
+  // order cannot favor one side of the comparison.
+  const modules = new Map();
+  for (const impl of loadBaselineFirst ? [...IMPLEMENTATIONS].reverse() : IMPLEMENTATIONS) {
+    try {
+      modules.set(impl.name, await loadModule(impl.path));
+    } catch (error) {
+      console.error(`Skipping ${impl.name}: could not load (${error.message})`);
+    }
   }
 
-  // Parse Date and Temporal variants separately, as in the upstream README.
-  if (runParse) {
+  // Every runner of an operation: one per implementation, plus the Date and
+  // Temporal parse variants, as in the upstream README. Published versions and
+  // the baseline time as many calls per sample as the current build, and the
+  // baseline's Temporal variant as many as the current one, so the comparison
+  // with it measures the same work.
+  const runners = { parse: [], stringify: [] };
+  for (const impl of IMPLEMENTATIONS) {
+    const TOML = modules.get(impl.name);
+    if (!TOML) continue;
+    const countFrom = impl.name === BASELINE_IMPL || impl.name.startsWith('toml-patch (v')
+      ? CURRENT_IMPL
+      : undefined;
     const parseNames = [impl.name];
     if (impl.name === 'smol-toml') parseNames.push(SMOL_TEMPORAL);
     if (impl.name === CURRENT_IMPL) parseNames.push(CURRENT_TEMPORAL);
-    for (const parseName of parseNames) {
-      const parseFn = createParseRunner(TOML, parseName);
-      const runnable = FIXTURES.filter(({ name, data }) => {
-        try {
-          parseFn(data);
-          return true;
-        } catch {
-          console.warn(`Skipping ${parseName} parse on ${name}: failed`);
-          return false;
-        }
+    if (impl.name === BASELINE_IMPL) parseNames.push(BASELINE_TEMPORAL);
+    for (const name of parseNames) {
+      runners.parse.push({
+        name,
+        countFrom: name === BASELINE_TEMPORAL ? CURRENT_TEMPORAL : countFrom,
+        fn: createParseRunner(TOML, name),
       });
-
-      if (runnable.length > 0) {
-        for (const { data } of runnable) {
-          const iterations = data.length > 1_000_000 ? 3 : 50;
-          for (let i = 0; i < iterations; i++) parseFn(data);
-        }
-        const suite = new Suite(`${parseName} parse`);
-        for (const { name, data } of runnable) suite.add(name, () => parseFn(data));
-        const hzByName = await runSuite(suite);
-        for (const { name } of runnable) {
-          parseResults.push({ fixture: name, impl: parseName, hz: hzByName.get(name) });
-        }
-      }
+    }
+    if (typeof TOML.stringify === 'function') {
+      runners.stringify.push({ name: impl.name, countFrom, fn: (value) => TOML.stringify(value) });
     }
   }
 
-  // Stringify.
-  if (runStringify && typeof TOML.stringify === 'function') {
-    const stringifyFn = (value) => TOML.stringify(value);
-    const stringifiable = parsedFixtures.filter(({ name, value }) => {
-      try {
-        stringifyFn(value);
-        return true;
-      } catch {
-        console.warn(`Skipping ${impl.name} stringify on ${name}: failed`);
-        return false;
-      }
-    });
-
-    if (stringifiable.length > 0) {
-      for (const { data, value } of stringifiable) {
-        const iterations = data.length > 1_000_000 ? 3 : 50;
-        for (let i = 0; i < iterations; i++) stringifyFn(value);
-      }
-      const suite = new Suite(`${impl.name} stringify`);
-      for (const { name, value } of stringifiable) suite.add(name, () => stringifyFn(value));
-      const hzByName = await runSuite(suite);
-      for (const { name } of stringifiable) {
-        stringifyResults.push({ fixture: name, impl: impl.name, hz: hzByName.get(name) });
-      }
+  const { only } = workerTask;
+  const measured = new Map();
+  for (const operation of operations) {
+    for (const fixture of operation.fixtures) {
+      const key = `${operation.name}:${fixture.name}`;
+      if (only && only.key !== key) continue;
+      const fixtureRunners = runners[operation.name].filter((runner) => !only || only.names.includes(runner.name));
+      measured.set(key, measureFixture(fixture, fixtureRunners));
     }
   }
+  reportToParent(measured);
 }
+
+/**
+ * Times every runner that handles the fixture's input for this process's
+ * rounds and returns each one's rate per round. The current build's calls per
+ * sample are calibrated once, after a warm-up; the builds compared with it
+ * reuse its count.
+ */
+function measureFixture({ name, data, input }, runners) {
+  const large = data.length > LARGE_FIXTURE_BYTES;
+  const iterations = new Map();
+  const usable = [];
+  for (const runner of runners) {
+    const run = () => runner.fn(input);
+    try {
+      run();
+    } catch {
+      console.warn(`Skipping ${runner.name} on ${name}: failed`);
+      continue;
+    }
+    // A call on a large document is long enough to warm itself up.
+    for (let i = 0; i < (large ? 1 : 50); i++) run();
+    if (!runner.countFrom) iterations.set(runner.name, calibrateIterations(run, SAMPLE_SECONDS, COLLECTION));
+    usable.push({ runner, run });
+  }
+  return measureRounds(usable.map(({ runner, run }) => ({
+    name: runner.name,
+    run,
+    iterations: iterations.get(runner.name) ||
+      iterations.get(runner.countFrom) ||
+      calibrateIterations(run, SAMPLE_SECONDS, COLLECTION),
+  })), { collection: COLLECTION });
+}
+
+const scriptArgs = process.argv.slice(2);
+console.log(`Measuring in ${PROCESSES} processes of ${ROUNDS_PER_PROCESS} rounds each.`);
+const runs = runProcesses(fileURLToPath(import.meta.url), scriptArgs);
+
+/**
+ * Combines what the processes measured for one operation. Returns the rates for
+ * the report and, per fixture, the per-process samples that the gates and the
+ * Change column compare.
+ */
+function combineOperation({ name: operation, fixtures }) {
+  const results = [];
+  const measured = new Map();
+  for (const fixture of fixtures) {
+    const key = `${operation}:${fixture.name}`;
+    const processes = runs.map((run) => run.get(key)).filter(Boolean);
+    measured.set(fixture.name, processes);
+    console.log(`${operation} ${fixture.name}`);
+    for (const impl of new Set(processes.flatMap((samples) => [...samples.keys()]))) {
+      const hz = combinedRate(processes, impl);
+      results.push({ fixture: fixture.name, impl, hz });
+      console.log(
+        `  ${impl} x ${hz.toLocaleString('en-US', { maximumFractionDigits: hz < 100 ? 2 : 0 })} ops/sec ` +
+        `±${combinedSpread(processes, impl).toFixed(2)}% ` +
+        `(median of ${processes.length} processes × ${ROUNDS_PER_PROCESS} rounds)`
+      );
+    }
+  }
+  return { operation, results, measured };
+}
+
+const [parse, stringify] = ['parse', 'stringify'].map((name) => {
+  const operation = operations.find((item) => item.name === name);
+  return operation && combineOperation(operation);
+});
 
 /**
  * Writes per-fixture ranked tables like the smol-toml README. A baseline run
  * keeps the CI Ratio column comparing the current build with the baseline.
  */
-function writeMarkdown(parseResults, stringifyResults) {
+function writeMarkdown() {
   const comparisonName = IMPLEMENTATIONS.some((impl) => impl.name === BASELINE_IMPL)
     ? BASELINE_IMPL
     : null;
@@ -302,6 +379,9 @@ function writeMarkdown(parseResults, stringifyResults) {
       ? `@decimalturn/toml-patch@${BASELINE_VERSION} (baseline)`
       : '@decimalturn/toml-patch (baseline)',
     [CURRENT_TEMPORAL]: '@decimalturn/toml-patch (Temporal, current)',
+    [BASELINE_TEMPORAL]: BASELINE_VERSION
+      ? `@decimalturn/toml-patch@${BASELINE_VERSION} (Temporal, baseline)`
+      : '@decimalturn/toml-patch (Temporal, baseline)',
     'smol-toml': `smol-toml@${smolVersion}`,
     [SMOL_TEMPORAL]: `smol-toml@${smolVersion} (Temporal)`,
     '@iarna/toml': `@iarna/toml@${JSON.parse(readFileSync(join(__dirname, '../submodules/iarna-toml/package.json'), 'utf8')).version}`,
@@ -316,10 +396,11 @@ function writeMarkdown(parseResults, stringifyResults) {
   };
 
   /** One ranked table per fixture, with the parse Date/Temporal variants. */
-  const tablesFor = (benchmarkType, results, tableFixtures) => {
+  const tablesFor = (benchmarkType, { results, measured }, tableFixtures) => {
     const ids = [...new Set([
       ...IMPLEMENTATIONS.map(({ name }) => name),
       ...(benchmarkType === 'Parse' ? [SMOL_TEMPORAL, CURRENT_TEMPORAL] : []),
+      ...(benchmarkType === 'Parse' && comparisonName ? [BASELINE_TEMPORAL] : []),
     ])];
     return tableFixtures.map((fixture) => buildRankedTable({
       heading: `${benchmarkType === 'Parse' ? '📖' : '✍️'} ${benchmarkType}, ${fixture.title}`,
@@ -330,14 +411,19 @@ function writeMarkdown(parseResults, stringifyResults) {
       })),
       includeRank: true,
       ratio: comparisonName ? { compareId: comparisonName, currentId: CURRENT_IMPL } : undefined,
+      changes: benchmarkType === 'Parse' && comparisonName
+        ? [{ compareId: BASELINE_TEMPORAL, currentId: CURRENT_TEMPORAL }]
+        : [],
+      changeFor: (currentId, compareId) =>
+        combinedRatioRange(measured.get(fixture.name), currentId, compareId),
     }));
   };
 
   const markdown = buildReport({
     title: type ? `${type === 'parse' ? 'Parse' : 'Stringify'} Benchmark Results` : 'Fixture Benchmark Results',
     tables: [
-      ...(runParse ? tablesFor('Parse', parseResults, FIXTURES) : []),
-      ...(runStringify ? tablesFor('Stringify', stringifyResults, parsedFixtures) : []),
+      ...(parse ? tablesFor('Parse', parse, FIXTURES) : []),
+      ...(stringify ? tablesFor('Stringify', stringify, parsedFixtures) : []),
     ],
   });
 
@@ -349,21 +435,35 @@ function writeMarkdown(parseResults, stringifyResults) {
   console.log(`\nBenchmark results written to ${reportPath}`);
 }
 
-writeMarkdown(parseResults, stringifyResults);
+writeMarkdown();
 
 // CI gate: fail when the current build's throughput drops below the budgets
-// configured for the fixture suite in thresholds.toml.
-const parseFixtures = runParse ? FIXTURES.map(({ name }) => name) : [];
-const stringifyFixtures = runStringify ? parsedFixtures.map(({ name }) => name) : [];
-const hzFor = (results) => (impl, fixture) =>
-  results.find((result) => result.fixture === fixture && result.impl === impl)?.hz;
+// configured for the fixture suite in thresholds.toml: against smol-toml under
+// `<operation>`, and against the base branch build under `<operation>.baseline`.
+/** Gate inputs for one measured operation, with paired slowdowns and rechecks. */
+function gateOperations({ operation: name, results, measured }) {
+  const operation = {
+    fixtures: [...measured.keys()],
+    hzFor: (impl, fixture) =>
+      results.find((result) => result.fixture === fixture && result.impl === impl)?.hz,
+    slowdownFor: (current, reference, fixture) =>
+      combinedSlowdown(measured.get(fixture), current, reference),
+    recheck: (current, reference, fixture) => {
+      const key = `${name}:${fixture}`;
+      const again = runProcesses(fileURLToPath(import.meta.url), scriptArgs,
+        { only: { key, names: [current, reference] } }, PROCESSES, PROCESSES);
+      return combinedSlowdown([...measured.get(fixture), ...again.map((run) => run.get(key))], current, reference);
+    },
+  };
+  return [{ ...operation, name }, { ...operation, name: `${name}.baseline` }];
+}
 
 const thresholdFailed = checkThresholds({
   suite: 'fixtures',
   currentName: CURRENT_IMPL,
   operations: [
-    ...(runParse ? [{ name: 'parse', fixtures: parseFixtures, hzFor: hzFor(parseResults) }] : []),
-    ...(runStringify ? [{ name: 'stringify', fixtures: stringifyFixtures, hzFor: hzFor(stringifyResults) }] : []),
+    ...(parse ? gateOperations(parse) : []),
+    ...(stringify ? gateOperations(stringify) : []),
   ],
 });
 

@@ -243,9 +243,19 @@ jobs:
           echo ''
           echo "Each workload measured this branch against \`${{ github.base_ref || 'latest' }}\` on the same runner."
           echo ''
-          for file in summaries/parse/benchmark-fixtures-parse.md summaries/stringify/benchmark-fixtures-stringify.md summaries/patch/patch-benchmark.md; do
+          reports="summaries/parse/benchmark-fixtures-parse.md summaries/stringify/benchmark-fixtures-stringify.md summaries/patch/patch-benchmark.md"
+          # Every report explains its tables the same way: keep the first
+          # explanation, once, at the top, and drop it from the reports.
+          for file in $reports; do
+            if [ -f "$file" ] && grep -q '^<!-- table-note -->$' "$file"; then
+              sed -n '/^<!-- table-note -->$/,/^<!-- \/table-note -->$/p' "$file"
+              echo ''
+              break
+            fi
+          done
+          for file in $reports; do
             if [ -f "$file" ]; then
-              sed -e 's/^# /### /' -e 's/^## /#### /' "$file"
+              sed -e '/^<!-- table-note -->$/,/^<!-- \/table-note -->$/d' -e 's/^# /### /' -e 's/^## /#### /' "$file"
               echo ''
             fi
           done

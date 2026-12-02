@@ -10,17 +10,47 @@
  *
  * BENCH_BASELINE may point to a built toml-patch.js for same-run comparison.
  * The report is written to benchmark/patch-benchmark.md.
+ *
+ * Timing is paired (see paired.mjs), to keep shared CI runners from tripping
+ * the gates:
+ * - A sample runs a fixed number of operations, set per implementation in the
+ *   fixture's `iterations`, so every run measures the same work. The baseline
+ *   builds use the counts of the build they are compared with.
+ * - The script measures in several processes, which it starts itself. Each
+ *   times every fixture for a few rounds; a round times every implementation
+ *   once, in a rotating order, after a full collection. A full collection keeps
+ *   the comparisons of two toml-patch builds within a few percent, but costs
+ *   toml-patch part of its throughput relative to smol-toml; the budgets
+ *   against smol-toml in thresholds.toml account for that.
+ * - A gate compares two implementations through the median of their
+ *   per-process ratios, and the reported rate is the median of the processes.
+ * - A fixture that crosses its budget is measured in as many processes again,
+ *   and fails only when the median over all of them still crosses it.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import Benchmark from 'benchmark';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
-import { buildRankedTable } from './ranked-tables.mjs';
+import { buildRankedTable, TABLE_NOTE } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
+import {
+  combinedRate,
+  combinedRatioRange,
+  combinedSlowdown,
+  combinedSpread,
+  loadBaselineFirst,
+  measureRounds,
+  PROCESSES,
+  reportToParent,
+  ROUNDS_PER_PROCESS,
+  runProcesses,
+  workerTask,
+} from './paired.mjs';
+import { patchFixtures } from './patch-fixtures.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 const rootDir = join(__dirname, '..');
 const currentName = '@decimalturn/toml-patch (current)';
 const liteName = 'toml-patch-lite';
@@ -30,10 +60,6 @@ const baselineLiteName = 'toml-patch-lite (baseline)';
 const defaultImplementations = ['full', 'lite', 'smol', 'baseline', 'baseline-lite'];
 const baselineVersion = process.env.BENCH_BASELINE_VERSION;
 const smolVersion = JSON.parse(readFileSync(join(rootDir, 'node_modules/smol-toml/package.json'), 'utf8')).version;
-
-const importDist = (file) => import(pathToFileURL(join(rootDir, 'dist', file)).href);
-const current = await importDist('toml-patch.js');
-const lite = await importDist('patch-lite.js');
 
 const baselinePath = process.env.BENCH_BASELINE
   ? resolve(rootDir, process.env.BENCH_BASELINE)
@@ -45,77 +71,63 @@ const baselineLitePath = baselinePath ? join(dirname(baselinePath), 'patch-lite.
 if (baselineLitePath && !existsSync(baselineLitePath)) {
   throw new Error(`Baseline lite build not found: ${baselineLitePath}`);
 }
-const baseline = baselinePath
-  ? await import(pathToFileURL(baselinePath).href)
-  : undefined;
-const baselineLite = baselineLitePath
-  ? await import(pathToFileURL(baselineLitePath).href)
-  : undefined;
 
-const representativeSource = [
-  'title = "TOML Example"',
-  'description = "A representative document for benchmarking"',
-  'version = "1.0.0"',
-  'enabled = true',
-  'port = 8080',
-  'threshold = 0.75',
-  '',
-  '[server]',
-  'host = "localhost"',
-  'ports = [8000, 8001, 8002]',
-  '',
-  '[owner]',
-  'name = "Tom Preston-Werner"',
-  'dob = 1979-05-27',
-  '',
-].join('\n');
-
-function makeAotSource(familyCount) {
-  const lines = ['unrelated_value = 0', ''];
-  for (let family = 0; family < familyCount; family++) {
-    const key = `scope_${String(family).padStart(4, '0')}`;
-    lines.push(
-      `[[${key}.entries]]`,
-      `id = ${family}`,
-      '',
-      `[${key}.entries.options]`,
-      'enabled = true',
-      ''
-    );
-  }
-  return `${lines.join('\n')}\n`;
+// Every other measuring process loads the baseline builds first, so load order
+// cannot favor one side of the comparison.
+/** @type {Record<string, string | undefined>} */
+const buildPaths = {
+  current: join(rootDir, 'dist', 'toml-patch.js'),
+  lite: join(rootDir, 'dist', 'patch-lite.js'),
+  baseline: baselinePath,
+  baselineLite: baselineLitePath,
+};
+const loadOrder = loadBaselineFirst
+  ? ['baseline', 'baselineLite', 'current', 'lite']
+  : ['current', 'lite', 'baseline', 'baselineLite'];
+/** @type {Record<string, any>} */
+const builds = {};
+for (const key of loadOrder) {
+  builds[key] = buildPaths[key] ? await import(pathToFileURL(buildPaths[key]).href) : undefined;
 }
+const { current, lite, baseline, baselineLite } = builds;
+// A separate instance of the current build, which the query string gives, for
+// the work around the measurements: building each fixture's updated document
+// and checking every implementation's output. Done with `current`, it ran the
+// current build's parser on inputs the baseline's never sees, so V8 optimized
+// the two identical builds differently, and the current build measured up to
+// 10% slower than the baseline on unchanged code.
+const helper = await import(`${pathToFileURL(join(rootDir, 'dist', 'toml-patch.js')).href}?helper`);
 
-// Each scenario owns its fixture generation and mutation. Implementations and
-// reporting are shared, so adding a new workload does not require new runners.
+// Gates comparing the current full and lite builds with the same builds of the
+// base branch. Their budgets live under `<operation>.baseline` and
+// `<operation>.baseline-lite` in thresholds.toml; without BENCH_BASELINE the
+// baseline is not benchmarked and these gates are skipped.
+const baselineThresholds = (operation) => [
+  { suite: 'fixtures.patch', operation: `${operation}.baseline` },
+  { suite: 'fixtures.patch', operation: `${operation}.baseline-lite`, currentName: liteName },
+];
+
+// Each scenario takes its fixtures from patch-fixtures.mjs, which the CodSpeed
+// benchmarks share. Implementations and reporting are shared, so adding a new
+// workload does not require new runners. A sample runs the operation
+// `iterations[implementation]` times.
 const scenarios = [
   {
     id: 'in-place-edit',
     title: 'Edit existing scalar values',
     description: 'Change several existing root and nested scalar values.',
     implementations: defaultImplementations,
-    maxTime: 2,
-    thresholds: [{
-      suite: 'fixtures.patch',
-      operation: 'in-place-edit',
-    }],
-    fixtures: [{
-      name: 'representative-document',
-      source: representativeSource,
-      update(document) {
-        document.version = '1.0.1';
-        document.port = 9090;
-        document.enabled = false;
-        document.server.host = '127.0.0.1';
-      },
-    }],
+    thresholds: [
+      { suite: 'fixtures.patch', operation: 'in-place-edit' },
+      ...baselineThresholds('in-place-edit'),
+    ],
+    fixtures: patchFixtures['in-place-edit'],
   },
   {
     id: 'aot-unrelated-scalar-edit',
     title: 'Edit an unrelated scalar with many top-level AOT scopes',
     description: 'Change one root value while each named AOT owns a nested subtable.',
     implementations: defaultImplementations,
-    maxTime: 1,
     thresholds: [
       {
         suite: 'fixtures.patch',
@@ -126,27 +138,26 @@ const scenarios = [
         operation: 'aot-unrelated-scalar-edit.lite',
         currentName: liteName,
       },
+      ...baselineThresholds('aot-unrelated-scalar-edit'),
     ],
-    fixtures: [64, 256, 1024].map((familyCount) => ({
-      name: `aot-scopes-${familyCount}`,
-      source: makeAotSource(familyCount),
-      update(document) {
-        document.unrelated_value = 1;
-      },
-    })),
+    fixtures: patchFixtures['aot-unrelated-scalar-edit'],
   },
 ];
 
+// `iterations` names the fixture count each implementation uses.
 const adapters = {
   full: {
+    iterations: 'full',
     name: currentName,
     run: (fixture) => current.patch(fixture.source, fixture.updated),
   },
   lite: {
+    iterations: 'lite',
     name: liteName,
     run: (fixture) => lite.patch(fixture.source, fixture.updated),
   },
   smol: {
+    iterations: 'smol',
     name: smolName,
     run(fixture) {
       const document = parseSmol(fixture.source);
@@ -155,10 +166,12 @@ const adapters = {
     },
   },
   baseline: baseline && {
+    iterations: 'full',
     name: baselineName,
     run: (fixture) => baseline.patch(fixture.source, fixture.updated),
   },
   'baseline-lite': baselineLite && {
+    iterations: 'lite',
     name: baselineLiteName,
     run: (fixture) => baselineLite.patch(fixture.source, fixture.updated),
   },
@@ -169,7 +182,7 @@ const fixtures = scenarios.flatMap((scenario) => scenario.fixtures.map((fixture)
   scenario,
   key: `${scenario.id}:${fixture.name}`,
   updated: (() => {
-    const document = current.parse(fixture.source);
+    const document = helper.parse(fixture.source);
     fixture.update(document);
     return document;
   })(),
@@ -186,10 +199,43 @@ function adaptersFor(scenario) {
     .filter(Boolean);
 }
 
+/**
+ * Times every implementation of a fixture for this process's rounds, after a
+ * warm-up, and returns each one's rate per round (operations per second).
+ *
+ * @param {any} fixture
+ * @param {Array<{ name: string, iterations: string, run: (fixture: any) => unknown }>} scenarioAdapters
+ */
+function measureFixture(fixture, scenarioAdapters) {
+  const implementations = scenarioAdapters.map((adapter) => {
+    const iterations = fixture.iterations?.[adapter.iterations];
+    if (!Number.isInteger(iterations) || iterations < 1) {
+      throw new Error(`${fixture.key} has no iteration count for ${adapter.name}`);
+    }
+    for (let i = 0; i < 3; i++) adapter.run(fixture);
+    return { name: adapter.name, iterations, run: () => adapter.run(fixture) };
+  });
+  return measureRounds(implementations);
+}
+
+// A measuring process times the fixtures its task names and hands the samples
+// to the parent, which does everything else.
+if (workerTask) {
+  const { only } = workerTask;
+  const measured = new Map();
+  for (const fixture of fixtures) {
+    if (only && only.key !== fixture.key) continue;
+    const scenarioAdapters = adaptersFor(fixture.scenario)
+      .filter((adapter) => !only || only.names.includes(adapter.name));
+    measured.set(fixture.key, measureFixture(fixture, scenarioAdapters));
+  }
+  reportToParent(measured);
+}
+
 function verifyFixture(fixture) {
   for (const adapter of adaptersFor(fixture.scenario)) {
     const output = adapter.run(fixture);
-    const actual = current.parse(output);
+    const actual = helper.parse(output);
     if (!isDeepStrictEqual(actual, fixture.updated)) {
       throw new Error(`${adapter.name} failed semantic validation for ${fixture.key}`);
     }
@@ -203,22 +249,25 @@ if (process.argv.includes('--verify-only')) {
   process.exit(0);
 }
 
+const scriptArgs = process.argv.slice(2);
+console.log(`Measuring in ${PROCESSES} processes of ${ROUNDS_PER_PROCESS} rounds each.`);
+const runs = runProcesses(__filename, scriptArgs);
+/** Per fixture key, what each process measured. */
+const processesByFixture = new Map(fixtures.map((fixture) => [fixture.key, runs.map((run) => run.get(fixture.key))]));
+
 const rates = new Map();
 for (const fixture of fixtures) {
-  const suite = new Benchmark.Suite(`${fixture.scenario.id} ${fixture.name}`);
+  console.log(`${fixture.scenario.id} ${fixture.name}`);
+  const processes = processesByFixture.get(fixture.key);
   for (const adapter of adaptersFor(fixture.scenario)) {
-    suite.add(adapter.name, () => adapter.run(fixture), { maxTime: fixture.scenario.maxTime });
+    const hz = combinedRate(processes, adapter.name);
+    rates.set(`${adapterKeyForName(adapter.name)}:${fixture.key}`, hz);
+    console.log(
+      `  ${adapter.name} x ${hz.toLocaleString('en-US', { maximumFractionDigits: hz < 100 ? 2 : 0 })} ops/sec ` +
+      `±${combinedSpread(processes, adapter.name).toFixed(2)}% ` +
+      `(median of ${processes.length} processes × ${ROUNDS_PER_PROCESS} rounds)`
+    );
   }
-
-  await new Promise((resolveSuite) => {
-    suite
-      .on('cycle', (event) => {
-        console.log(String(event.target));
-        rates.set(`${adapterKeyForName(event.target.name)}:${fixture.key}`, event.target.hz);
-      })
-      .on('complete', resolveSuite)
-      .run({ async: true });
-  });
 }
 
 function adapterKeyForName(name) {
@@ -234,9 +283,16 @@ for (const scenario of scenarios.filter((item) => item.thresholds)) {
       operations: [{
         name: operation,
         fixtures: scenario.fixtures.map((fixture) => fixture.name),
-        hzFor: (implementation, fixtureName) => {
-          const key = Object.entries(adapters).find(([, adapter]) => adapter?.name === implementation)?.[0];
-          return rates.get(`${key}:${scenario.id}:${fixtureName}`);
+        hzFor: (implementation, fixtureName) =>
+          rates.get(`${adapterKeyForName(implementation)}:${scenario.id}:${fixtureName}`),
+        slowdownFor: (current, reference, fixtureName) =>
+          combinedSlowdown(processesByFixture.get(`${scenario.id}:${fixtureName}`), current, reference),
+        recheck: (current, reference, fixtureName) => {
+          const key = `${scenario.id}:${fixtureName}`;
+          const again = runProcesses(__filename, scriptArgs, { only: { key, names: [current, reference] } },
+            PROCESSES, PROCESSES);
+          return combinedSlowdown([...processesByFixture.get(key), ...again.map((run) => run.get(key))],
+            current, reference);
         },
       }],
     });
@@ -250,6 +306,8 @@ const reportLines = [
   'Full and lite patching are compared with smol-toml. The smol-toml method parses the document, updates the object, and stringifies it. Timings include each implementation’s complete operation; fixture creation and correctness checks are outside the timed section.',
   '',
   '⚠️ These performance numbers can be volatile.',
+  '',
+  TABLE_NOTE,
   '',
   baseline
     ? 'Current and base-branch full and lite patch builds are compared in the same run.'
@@ -271,6 +329,7 @@ const implementationLabels = new Map([
 
 for (const scenario of scenarios) {
   const scenarioAdapters = adaptersFor(scenario);
+  const nameById = new Map(scenarioAdapters.map((adapter) => [adapterKeyForName(adapter.name), adapter.name]));
   reportLines.push(`## ${scenario.title}`, '', scenario.description, '');
 
   for (const fixture of scenario.fixtures) {
@@ -287,6 +346,8 @@ for (const scenario of scenarios) {
         { compareId: 'baseline', currentId: 'full' },
         { compareId: 'baseline-lite', currentId: 'lite' },
       ] : [],
+      changeFor: (currentId, compareId) => combinedRatioRange(
+        processesByFixture.get(key), nameById.get(currentId), nameById.get(compareId)),
     }));
   }
 }
