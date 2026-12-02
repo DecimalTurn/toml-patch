@@ -26,7 +26,7 @@ export function formatSlowdown(hz, fastestHz) {
 /** Explains the Change column, for the line under a report's title. */
 export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
   'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
-  '🟰 means that range includes 0%, such as [-3%, +5%]: the run detected no change. ' +
+  '🟰 means that range includes 0%, such as [-3%, +5%] or [+0%, +8%]: the run detected no change. ' +
   '🐌 means a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, ' +
   'a slowdown of more than 10%, and 🚀 a speedup of more than 10%, ' +
   'because the run measured one or was too noisy to tell. ' +

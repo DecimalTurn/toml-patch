@@ -261,12 +261,23 @@ function meanBounds(ratios) {
 }
 
 /**
+ * A ratio as a percent change rounded to a whole percent, the way the reports
+ * show it, e.g. 1.003 is 0 and 0.97 is -3.
+ */
+function wholePercent(ratio) {
+  const percent = (ratio - 1) * 100;
+  return Math.sign(percent) * Math.round(Math.abs(percent));
+}
+
+/**
  * The ratio of `name`'s rate to `otherName`'s, with the range its true value
  * falls in with about 95% confidence. The ratio is the median of the
  * per-process ratios, and the range comes from order statistics of them, so it
  * assumes nothing about how they are distributed: with 10 processes it spans
  * the 2nd smallest to the 2nd largest (98%), with 20 the 6th to the 15th (96%).
- * `noChangeDetected` is whether that range includes no change.
+ * `noChangeDetected` is whether that range includes no change once its bounds
+ * are rounded to whole percents, as the reports show them, so `[+0%, +8%]`
+ * includes it even when its lower bound is +0.3%.
  * `possibleSlowdown` and `possibleSpeedup` are whether one-sided t-tests on
  * the per-process ratios fail to rule out, at the 5% level, that `name` is
  * more than 10% slower or faster than `otherName`.
@@ -286,7 +297,7 @@ export function combinedRatioRange(processes, name, otherName) {
     ratio: median(sorted),
     low,
     high,
-    noChangeDetected: low <= 1 && high >= 1,
+    noChangeDetected: wholePercent(low) <= 0 && wholePercent(high) >= 0,
     possibleSlowdown: !bounds || bounds.lower < 1 - LARGE_CHANGE,
     possibleSpeedup: !bounds || bounds.upper > 1 + LARGE_CHANGE,
   };
