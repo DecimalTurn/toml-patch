@@ -32,7 +32,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
-import { buildRankedTable, CHANGE_NOTE } from './ranked-tables.mjs';
+import { buildRankedTable, TABLE_NOTE } from './ranked-tables.mjs';
 import { checkThresholds } from './check-thresholds.mjs';
 import {
   combinedRate,
@@ -307,7 +307,7 @@ const reportLines = [
   '',
   '⚠️ These performance numbers can be volatile.',
   '',
-  `*${CHANGE_NOTE}*`,
+  TABLE_NOTE,
   '',
   baseline
     ? 'Current and base-branch full and lite patch builds are compared in the same run.'

@@ -23,14 +23,28 @@ export function formatSlowdown(hz, fastestHz) {
   return `${(fastestHz / hz).toFixed(2).replace(/\.00$/, '')}x`;
 }
 
-/** Explains the Change column, for the line under a report's title. */
-export const CHANGE_NOTE = 'Change is throughput vs. reference: + is faster, - is slower. ' +
-  'It is the range the change falls in with about 95% confidence, from the per-process ratios; ' +
-  '🟰 means that range includes 0%, such as [-3%, +5%] or [+0%, +8%]: the run detected no change. ' +
-  '🐌 means a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, ' +
-  'a slowdown of more than 10%, and 🚀 a speedup of more than 10%, ' +
-  'because the run measured one or was too noisy to tell. ' +
-  '😵‍💫, in place of both, means neither is ruled out: the run was too noisy to say anything.';
+/**
+ * Explains the table columns, for the top of a report, as a collapsed details
+ * block. The HTML comments around it let the benchmark workflow keep a single
+ * copy at the top of the pull request comment, which joins several reports.
+ */
+export const TABLE_NOTE = [
+  '<!-- table-note -->',
+  '<details>',
+  '<summary>How to read these tables</summary>',
+  '',
+  '- **Performance** is the time per iteration. Lower is better.',
+  '- **Slowdown** is relative to the fastest implementation in the table.',
+  '- **Change** is the throughput vs. the reference: + is faster, - is slower.',
+  '  - It shows the range the change falls in with about 95% confidence, from the per-process ratios.',
+  '  - 🟰: the range includes 0%, such as `[-3%, +5%]` or `[+0%, +8%]`. The run detected no change.',
+  '  - 🐌: a one-sided t-test on the per-process ratios cannot rule out, at the 5% level, a slowdown of more than 10%, because the run measured one or was too noisy to tell.',
+  '  - 🚀: the same for a speedup of more than 10%.',
+  '  - 😵‍💫: shown instead of both 🐌 and 🚀 when neither is ruled out. The run was too noisy to say anything.',
+  '',
+  '</details>',
+  '<!-- /table-note -->',
+].join('\n');
 
 /**
  * Formats a ratio as a percent change, e.g. `+9%`. The sign is the change's
@@ -148,7 +162,7 @@ export function buildRankedTable({ heading, rows, includeRank = false, ratio, ch
  */
 export function buildReport({ title, tables }) {
   let markdown = `# ${title}\n\n`;
-  markdown += `*Time per iteration. Lower is better. ${CHANGE_NOTE}*\n\n`;
+  markdown += `${TABLE_NOTE}\n\n`;
   for (const table of tables) markdown += table;
   return markdown;
 }
