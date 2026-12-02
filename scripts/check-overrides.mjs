@@ -98,10 +98,15 @@ try {
         .reverse()
         .find(doc => doc?.snapshots) || {};
       const snapshots = lockfile.snapshots || {};
-      const snapshotKey = Object.keys(snapshots).find(k => k.startsWith(pkg + '@') || k.startsWith(pkg + '/'));
-      // snapshot keys are `name@version` (unscoped) or `@scope/name@version` (scoped).
-      // Greedy match up to the last '@' to extract version.
-      resolvedVersion = snapshotKey ? snapshotKey.replace(/.*@/, '') : null;
+      // Snapshot keys are `name@version` or `@scope/name@version`, optionally followed by
+      // peer suffixes such as `(@types/node@24.19.2)(terser@5.46.0)`. Strip the suffixes
+      // before splitting on the last '@', or a peer's version is read as the package's.
+      // A package can resolve to several versions; the lowest one decides whether the override is needed.
+      const versions = Object.keys(snapshots)
+        .map(k => k.replace(/\(.*$/, ''))
+        .filter(k => k.lastIndexOf('@') > 0 && k.slice(0, k.lastIndexOf('@')) === pkg)
+        .map(k => k.slice(k.lastIndexOf('@') + 1));
+      resolvedVersion = versions.sort(compareVersions)[0] ?? null;
     } catch (e) {
       results.push({ pkg, constraint, minSafe, status: 'ERROR', reason: `Could not parse lockfile: ${e.message}` });
       writeFileSync(workspacePath, originalYaml, 'utf8');
