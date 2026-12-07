@@ -8,6 +8,7 @@ const directedSeeds = Array.from({ length: 108 }, (_, index) => index);
 test.each(directedSeeds)('fuzz10 seed %d moves a dotted-key-defined subtree', (seed) => {
   const result = fuzzOne10(seed);
 
+  expect(result.status, result.error).toBe('ok');
   expect(result.mutationDescs).toHaveLength(1);
   expect(result.mutationPlans).toHaveLength(1);
   const plan = result.mutationPlans?.[0];
