@@ -7844,6 +7844,37 @@ describe('undefined handling in patch', () => {
       ` + '\n');
   });
 
+  test('should remove a nested table while adding a table with nested data', () => {
+    const existing = dedent`
+      [r.ref-rule.main]
+      source = "codehost"
+
+      [r.ref-rule.release]
+      source = "codehost"
+
+      [r.ref-rule.release.desired]
+      approvals = 1
+      ` + '\n';
+
+    const updated = parse(existing);
+    delete updated.r['ref-rule'].release;
+    updated.r['ref-rule'].dev = {
+      source: 'codehost',
+      desired: { approvals: 1 }
+    };
+
+    expect(patch(existing, updated)).toEqual(dedent`
+      [r.ref-rule.main]
+      source = "codehost"
+
+      [r.ref-rule.dev]
+      source = "codehost"
+
+      [r.ref-rule.dev.desired]
+      approvals = 1
+      ` + '\n');
+  });
+
   // A table array element is technically "inside a JS array", but it
   // represents a TOML [[table-array]] entry rather than an inline array element.
   // The library currently throws in this case (same as inline arrays). The
