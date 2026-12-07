@@ -4289,22 +4289,21 @@ function applyChanges(
         | InlineItem<KeyValue>
         | undefined;
 
-      // When renaming a prefix segment of a dotted table key (e.g. the "a" in
-      // [a.b] → [x.b]), the source path ["a"] does not match the table's full key
-      // ["a","b"].  Fall back to a key-prefix search so rename can update just the
-      // matching segment in place.
+      // When renaming a section, every descendant section sharing its key prefix
+      // must be renamed too; otherwise [a] -> [x] leaves [a.b] behind. This also
+      // handles a prefix segment of a dotted key when the source path has no node.
       //
       // An array of tables has no node of its own either: renaming `items` means
       // renaming the segment in every `[[items]]` header and every `[items.price]`
       // section under them. With several sections that only applies to a path
       // without array indexes, where every section found belongs to the renamed
       // key (fuzz8 seed 486765).
-      if (!parent) {
+      if (!parent || isTable(parent) || isTableArray(parent)) {
         const prefixNodes = findDocumentItemsByKeyPrefix(original, sourcePath);
         const renamesSections = prefixNodes.length > 0
           && prefixNodes.every(node => isTable(node) || isTableArray(node))
           && (prefixNodes.length === 1 || sourcePath.every(segment => typeof segment === 'string'));
-        if (renamesSections) {
+        if (renamesSections && (!parent || prefixNodes.length > 1)) {
           for (const node of prefixNodes as (Table | TableArray)[]) {
             renameSectionKeySegment(original, node, sourcePath.length - 1, change.to, format.escapeSequenceUpperCase);
           }
