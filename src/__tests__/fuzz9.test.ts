@@ -1,8 +1,8 @@
 import { fuzzOne9 } from './fuzz-patch9';
 
-const directedSeeds = Array.from({ length: 27 }, (_, index) => index);
+const directedSeeds = Array.from({ length: 36 }, (_, index) => index);
 
-test.each(directedSeeds)('fuzz9 seed %d moves an equal-valued nested table subtree', (seed) => {
+test.each(directedSeeds)('fuzz9 seed %d exercises its directed table move', (seed) => {
   const result = fuzzOne9(seed);
 
   expect(result.status, result.error).toBe('ok');
@@ -15,15 +15,31 @@ test.each(directedSeeds)('fuzz9 seed %d moves an equal-valued nested table subtr
   const normalizedSeed = Math.abs(seed);
   const parentDepth = normalizedSeed % 3 + 1;
   const subtreeDepth = Math.floor(normalizedSeed / 3) % 3 + 1;
-  expect(plan.kind).toBe('move-equal-table-subtree');
+  const mode = Math.floor(normalizedSeed / 9) % 2 === 0 ? 'move-equal' : 'move-plus-edit';
+  const toKey = parentDepth === 2 ? 'dev' : `dev_${normalizedSeed.toString(36)}`;
+  const editedPath = [
+    'desired',
+    ...Array.from({ length: subtreeDepth - 1 }, (_, index) => `nested_${index}`),
+    'approvals'
+  ];
+  expect(plan.kind).toBe(mode === 'move-equal'
+    ? 'move-equal-table-subtree'
+    : 'move-plus-edit-table-subtree');
   expect(plan.path).toHaveLength(parentDepth + 1);
   expect(plan.newValue).toEqual({
-    toKey: parentDepth === 2 ? 'dev' : `dev_${normalizedSeed.toString(36)}`,
+    toKey,
     parentDepth,
-    subtreeDepth
+    subtreeDepth,
+    mode,
+    editedPath: mode === 'move-plus-edit' ? editedPath : []
   });
 
   const source = result.originalToml;
   if (source === undefined) throw new Error(`fuzz9 seed ${seed} did not retain its source TOML.`);
   expect(source).toContain(`[${plan.path.join('.')}.desired]`);
+
+  const patched = result.patchedToml;
+  if (patched === undefined) throw new Error(`fuzz9 seed ${seed} did not retain its patched TOML.`);
+  const oldPath = plan.path.join('.');
+  expect(patched).not.toContain(`[${oldPath}.desired]`);
 });

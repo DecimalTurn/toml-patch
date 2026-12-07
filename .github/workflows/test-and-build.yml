@@ -70,6 +70,9 @@ jobs:
     - name: Fuzz test
       run: pnpm run fuzz1
 
+    - name: Directed table move fuzz test (10,000 seeds)
+      run: pnpm run fuzz9
+
     - name: Specs
       run: pnpm run specs
 

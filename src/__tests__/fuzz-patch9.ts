@@ -1,9 +1,9 @@
 /**
- * Directed patch fuzzer for relocating value-identical regular-table subtrees.
+ * Directed patch fuzzer for moving regular-table subtrees, with and without edits.
  *
  * Each seed creates explicit nested section headers, then moves one table to a
- * fresh sibling key without changing its value. This forces diff() to infer a
- * rename while patch() must update the descendant section headers too.
+ * fresh sibling key. Alternating seeds preserve or edit a nested value to cover
+ * both inferred renames and remove-plus-add patches.
  */
 import {
   createFormatGenerator,
@@ -22,6 +22,8 @@ interface TableMoveSpec {
   fromKey: string;
   toKey: string;
   subtreeDepth: number;
+  mode: 'move-equal' | 'move-plus-edit';
+  approvalPath: string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,6 +53,7 @@ function generateTableMoveSource({ seed }: Pick<FuzzContext, 'seed'>): Generated
   const suffix = normalizedSeed.toString(36);
   const parentDepth = normalizedSeed % 3 + 1;
   const subtreeDepth = Math.floor(normalizedSeed / 3) % 3 + 1;
+  const mode = Math.floor(normalizedSeed / 9) % 2 === 0 ? 'move-equal' : 'move-plus-edit';
   const parentPath = ['r', 'ref-rule', `scope_${suffix}`].slice(0, parentDepth);
   const isReportedShape = parentDepth === 2;
   const fromKey = isReportedShape ? 'release' : `release_${suffix}`;
@@ -84,15 +87,20 @@ function generateTableMoveSource({ seed }: Pick<FuzzContext, 'seed'>): Generated
     `required = ${rng.chance(0.5)}`
   );
 
-  const spec: TableMoveSpec = { parentPath, fromKey, toKey, subtreeDepth };
+  const approvalPath = [
+    'desired',
+    ...Array.from({ length: subtreeDepth - 1 }, (_, index) => `nested_${index}`),
+    'approvals'
+  ];
+  const spec: TableMoveSpec = { parentPath, fromKey, toKey, subtreeDepth, mode, approvalPath };
   return {
     source: `${lines.join('\n').trimEnd()}\n`,
-    description: 'directed equal-valued nested table move',
+    description: 'directed nested table move with equal and edited subtree cases',
     metadata: spec
   };
 }
 
-function moveEqualTableSubtree({
+function moveTableSubtree({
   updated,
   context
 }: {
@@ -111,21 +119,47 @@ function moveEqualTableSubtree({
     throw new Error(`Destination table ${[...spec.parentPath, spec.toKey].join('.')} already exists.`);
   }
 
-  parent[spec.toKey] = deepClone(subtree);
+  const movedSubtree = deepClone(subtree);
+  if (!isRecord(movedSubtree)) {
+    throw new Error(`Could not clone table ${[...spec.parentPath, spec.fromKey].join('.')}.`);
+  }
+  if (spec.mode === 'move-plus-edit') {
+    let editedTable = movedSubtree;
+    for (const segment of spec.approvalPath.slice(0, -1)) {
+      const child = editedTable[segment];
+      if (!isRecord(child)) {
+        throw new Error(`Expected a nested table at ${spec.approvalPath.join('.')}.`);
+      }
+      editedTable = child;
+    }
+
+    const approvalKey = spec.approvalPath[spec.approvalPath.length - 1];
+    const approvals = editedTable[approvalKey];
+    if (typeof approvals !== 'number') {
+      throw new Error(`Expected a numeric leaf at ${spec.approvalPath.join('.')}.`);
+    }
+    editedTable[approvalKey] = approvals + 1;
+  }
+
+  parent[spec.toKey] = movedSubtree;
   delete parent[spec.fromKey];
 
   return {
     updated,
     descriptions: [
-      `move equal-valued table subtree ${[...spec.parentPath, spec.fromKey].join('.')} to ${spec.toKey}`
+      spec.mode === 'move-equal'
+        ? `move equal-valued table subtree ${[...spec.parentPath, spec.fromKey].join('.')} to ${spec.toKey}`
+        : `move and edit table subtree ${[...spec.parentPath, spec.fromKey].join('.')} at ${spec.approvalPath.join('.')} to ${spec.toKey}`
     ],
     plans: [{
-      kind: 'move-equal-table-subtree',
+      kind: spec.mode === 'move-equal' ? 'move-equal-table-subtree' : 'move-plus-edit-table-subtree',
       path: [...spec.parentPath, spec.fromKey],
       newValue: {
         toKey: spec.toKey,
         parentDepth: spec.parentPath.length,
-        subtreeDepth: spec.subtreeDepth
+        subtreeDepth: spec.subtreeDepth,
+        mode: spec.mode,
+        editedPath: spec.mode === 'move-plus-edit' ? spec.approvalPath : []
       }
     }]
   };
@@ -136,9 +170,9 @@ export function fuzzOne9(seed: number): PatchFuzzResult {
     mutationCount: 1,
     generateSource: generateTableMoveSource,
     generateFormat: createFormatGenerator(true, true, false),
-    mutate: moveEqualTableSubtree,
+    mutate: moveTableSubtree,
     compare: deepEqual,
     variant: '9',
-    profile: 'equal-subtree-rename'
+    profile: 'table-subtree-move'
   });
 }
