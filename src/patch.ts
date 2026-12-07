@@ -916,6 +916,7 @@ function renameDottedKeyValueSegment(
     keyValue.equals += keyWidthDelta;
     shiftNode(keyValue.value, { lines: 0, columns: keyWidthDelta }, { first_line_only: true });
     addExitOffset(original, keyValue.value, { lines: 0, columns: keyWidthDelta });
+    markDirty(original);
   }
 }
 

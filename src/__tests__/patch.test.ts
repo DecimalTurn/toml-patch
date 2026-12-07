@@ -7913,6 +7913,19 @@ describe('undefined handling in patch', () => {
     expect(parse(result)).toEqual(updated);
   });
 
+  test('renaming a dotted key keeps its trailing comment attached', () => {
+    const existing = dedent`
+      a.x = 1 # note
+      ` + '\n';
+    const updated = parse(existing);
+    updated.longname = updated.a;
+    delete updated.a;
+
+    expect(patch(existing, updated)).toEqual(dedent`
+      longname.x = 1 # note
+      ` + '\n');
+  });
+
   // A table array element is technically "inside a JS array", but it
   // represents a TOML [[table-array]] entry rather than an inline array element.
   // The library currently throws in this case (same as inline arrays). The
