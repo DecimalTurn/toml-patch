@@ -896,6 +896,29 @@ function renameSectionKeySegment(
   replace(original, holder, key, renamed);
 }
 
+function renameDottedKeyValueSegment(
+  original: Document,
+  keyValue: KeyValue,
+  segmentIndex: number,
+  to: string,
+  escapeSequenceUpperCase: boolean | undefined,
+  preserveEqualsColumnOnShrink = true
+): void {
+  const key = keyValue.key;
+  const oldKeyRaw = key.raw;
+  key.value[segmentIndex] = to;
+  key.raw = preserveEscapedKeyRaw(key.raw, key.value, escapeSequenceUpperCase);
+  preserveDottedKeySpacing(key, oldKeyRaw);
+  key.loc.end.column = key.loc.start.column + key.raw.length;
+
+  const keyWidthDelta = key.raw.length - oldKeyRaw.length;
+  if (keyWidthDelta > 0 || (keyWidthDelta < 0 && !preserveEqualsColumnOnShrink)) {
+    keyValue.equals += keyWidthDelta;
+    shiftNode(keyValue.value, { lines: 0, columns: keyWidthDelta }, { first_line_only: true });
+    addExitOffset(original, keyValue.value, { lines: 0, columns: keyWidthDelta });
+  }
+}
+
 function findDottedKeyStyle(root: Document, prefix: string[]): KeyValue | undefined {
   let style: KeyValue | undefined;
   traverse(root, {
@@ -4320,6 +4343,57 @@ function applyChanges(
       const parentHolder = parent.key;
       const parentKey = hasItem(parentHolder) ? parentHolder.item : parentHolder;
 
+      if (isKeyValue(parent) && parentKey.value.length > 1) {
+        const fullSourcePath = change.path.concat(change.from);
+        const scope = tryFindByPath(original, change.path);
+        const localKeyValues = scope
+          ? findKeyValuesByPrefix(scope, [change.from]).filter(keyValue => keyValue.key.value.length > 1)
+          : [];
+        const documentItems = findDocumentItemsByKeyPrefix(original, fullSourcePath);
+        const documentKeyValues = documentItems.filter((item): item is KeyValue =>
+          isKeyValue(item) && item.key.value.length > fullSourcePath.length
+        );
+        const descendantSections = documentItems.filter((item): item is Table | TableArray =>
+          (isTable(item) || isTableArray(item)) &&
+          (itemKey(item)?.length ?? 0) > fullSourcePath.length
+        );
+
+        const renamedKeyValues = new Set<KeyValue>();
+        let renamedCount = 0;
+        const renameKeyValue = (keyValue: KeyValue, segmentIndex: number) => {
+          if (renamedKeyValues.has(keyValue)) return;
+          if (renamedCount > 0) applyWrites(original);
+          renameDottedKeyValueSegment(
+            original,
+            keyValue,
+            segmentIndex,
+            change.to,
+            format.escapeSequenceUpperCase,
+            false
+          );
+          renamedKeyValues.add(keyValue);
+          renamedCount++;
+        };
+
+        localKeyValues.forEach(keyValue => renameKeyValue(keyValue, 0));
+        documentKeyValues.forEach(keyValue =>
+          renameKeyValue(keyValue, fullSourcePath.length - 1)
+        );
+        descendantSections.forEach(section => {
+          if (renamedCount > 0) applyWrites(original);
+          renameSectionKeySegment(
+            original,
+            section,
+            fullSourcePath.length - 1,
+            change.to,
+            format.escapeSequenceUpperCase
+          );
+          renamedCount++;
+        });
+
+        if (renamedCount > 0) return;
+      }
+
       // The rename only swaps the key, so a key-value needs nothing from the updated
       // document but the new name. It may not even have a node there: an array of inline
       // tables is rendered as `[[renamed]]` sections, which have no node at `renamed`
@@ -5534,6 +5608,25 @@ function findDocumentItemsByKeyPrefix(
     }
   }
   return matchingNodes;
+}
+
+function findKeyValuesByPrefix(container: TreeNode, prefix: string[]): KeyValue[] {
+  let current = container;
+  while (isKeyValue(current) || isInlineItem(current)) {
+    current = isKeyValue(current) ? current.value : current.item;
+  }
+  if (!hasItems(current)) return [];
+
+  return current.items.flatMap(item => {
+    const keyValue = isKeyValue(item)
+      ? item
+      : isInlineItem(item) && isKeyValue(item.item)
+        ? item.item
+        : undefined;
+    return keyValue && arraysEqual(keyValue.key.value.slice(0, prefix.length), prefix)
+      ? [keyValue]
+      : [];
+  });
 }
 
 function itemKey(item: Block): string[] | undefined {

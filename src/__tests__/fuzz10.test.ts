@@ -25,7 +25,7 @@ test.each(directedSeeds)('fuzz10 seed %d moves a dotted-key-defined subtree', (s
   expect(result.originalToml).toContain(' = "codehost"');
 });
 
-test('fuzz10 seed 0 reproduces the dotted-key subtree move failure', () => {
+test('fuzz10 seed 0 moves the dotted-key-defined subtree', () => {
   const result = fuzzOne10(0);
   expect(result.originalToml).toEqual(dedent`
     ["root.name"]
