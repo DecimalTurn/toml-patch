@@ -4346,16 +4346,22 @@ function applyChanges(
       if (isKeyValue(parent) && parentKey.value.length > 1) {
         const fullSourcePath = change.path.concat(change.from);
         const scope = tryFindByPath(original, change.path);
-        const localKeyValues = scope
+        const localKeyValues = scope && !isPrefixMatchedNode(scope, change.path)
           ? findKeyValuesByPrefix(scope, [change.from]).filter(keyValue => keyValue.key.value.length > 1)
           : [];
-        const documentItems = findDocumentItemsByKeyPrefix(original, fullSourcePath);
+        const aotOwner = findAotEntryForPath(original, change.path);
+        const documentSourcePath = stripAotEntryIndices(original, fullSourcePath);
+        const documentItems = findAotScopedDocumentItems(
+          original,
+          documentSourcePath,
+          aotOwner
+        );
         const documentKeyValues = documentItems.filter((item): item is KeyValue =>
-          isKeyValue(item) && item.key.value.length > fullSourcePath.length
+          isKeyValue(item) && item.key.value.length > documentSourcePath.length
         );
         const descendantSections = documentItems.filter((item): item is Table | TableArray =>
           (isTable(item) || isTableArray(item)) &&
-          (itemKey(item)?.length ?? 0) > fullSourcePath.length
+          (itemKey(item)?.length ?? 0) > documentSourcePath.length
         );
 
         const renamedKeyValues = new Set<KeyValue>();
@@ -4377,14 +4383,14 @@ function applyChanges(
 
         localKeyValues.forEach(keyValue => renameKeyValue(keyValue, 0));
         documentKeyValues.forEach(keyValue =>
-          renameKeyValue(keyValue, fullSourcePath.length - 1)
+          renameKeyValue(keyValue, documentSourcePath.length - 1)
         );
         descendantSections.forEach(section => {
           if (renamedCount > 0) applyWrites(original);
           renameSectionKeySegment(
             original,
             section,
-            fullSourcePath.length - 1,
+            documentSourcePath.length - 1,
             change.to,
             format.escapeSequenceUpperCase
           );

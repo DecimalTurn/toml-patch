@@ -7875,6 +7875,44 @@ describe('undefined handling in patch', () => {
       ` + '\n');
   });
 
+  test('renaming a dotted key does not rename a same-named inline key', () => {
+    const existing = dedent`
+      a.b = { b.c = 1 }
+      ` + '\n';
+    const updated = parse(existing);
+    updated.a.d = updated.a.b;
+    delete updated.a.b;
+
+    const result = patch(existing, updated);
+    expect(result).toEqual(dedent`
+      a.d = { b.c = 1 }
+      ` + '\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('renaming a dotted-key subtree in an AOT entry also renames descendant sections', () => {
+    const existing = dedent`
+      [[root]]
+      release.source = "codehost"
+
+      [root.release.desired]
+      approvals = 1
+      ` + '\n';
+    const updated = parse(existing);
+    updated.root[0].dev = updated.root[0].release;
+    delete updated.root[0].release;
+
+    const result = patch(existing, updated);
+    expect(result).toEqual(dedent`
+      [[root]]
+      dev.source = "codehost"
+
+      [root.dev.desired]
+      approvals = 1
+      ` + '\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
   // A table array element is technically "inside a JS array", but it
   // represents a TOML [[table-array]] entry rather than an inline array element.
   // The library currently throws in this case (same as inline arrays). The
