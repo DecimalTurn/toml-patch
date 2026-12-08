@@ -2,13 +2,14 @@ import { parse } from '../';
 import dedent from 'dedent';
 
 test('it should parse example from readme', () => {
-  const parsed = parse(`
-# This is a TOML document.
+  const parsed = parse(dedent`
+    # This is a TOML document.
 
-title = "TOML Example"
+    title = "TOML Example"
 
-[owner]
-name = "Tim"`);
+    [owner]
+    name = "Tim"
+  `);
 
   expect(parsed).toEqual({
     title: 'TOML Example',
@@ -80,15 +81,15 @@ describe('table definition order', () => {
 });
 
 test('it should parse special float values including negative zero', () => {
-  const parsed = parse(`
-# Special float values
-positive_infinity = inf
-negative_infinity = -inf
-not_a_number = nan
-zero = 0
-negative_zero = -0.0
-regular_float = 3.14
-`);
+  const parsed = parse(dedent`
+    # Special float values
+    positive_infinity = inf
+    negative_infinity = -inf
+    not_a_number = nan
+    zero = 0
+    negative_zero = -0.0
+    regular_float = 3.14
+  `);
 
   expect(parsed).toEqual({
     positive_infinity: Infinity,
@@ -110,19 +111,19 @@ regular_float = 3.14
 });
 
 test('it should parse special float values in arrays and nested structures', () => {
-  const parsed = parse(`
-# Arrays with special float values
-mixed_numbers = [1.5, inf, -inf, nan, -0.0, 42]
+  const parsed = parse(dedent`
+    # Arrays with special float values
+    mixed_numbers = [1.5, inf, -inf, nan, -0.0, 42]
 
-[math_constants]
-infinity = inf
-negative_infinity = -inf
+    [math_constants]
+    infinity = inf
+    negative_infinity = -inf
 
-[calculations]
-result = nan
-negative_zero = -0.0
-other_negative_zero = -0 # This form should not resolve to -0 in JS Object format
-`);
+    [calculations]
+    result = nan
+    negative_zero = -0.0
+    other_negative_zero = -0 # This form should not resolve to -0 in JS Object format
+  `);
 
   expect(parsed).toEqual({
     mixed_numbers: [1.5, Infinity, -Infinity, NaN, -0, 42],
@@ -153,13 +154,13 @@ other_negative_zero = -0 # This form should not resolve to -0 in JS Object forma
 });
 
 test('it should parse MLBS with \\r\\n newlines and preserve them in the value', () => {
-  const parsed = parse(
-    'a = 1' + '\r\n' +
-    'text = """' + '\r\n' +
-    'Hello world ' + '\r\n' +
-    'This is a test. ' + '\r\n' +
+  const parsed = parse([
+    'a = 1', '\r\n',
+    'text = """', '\r\n',
+    'Hello world ', '\r\n',
+    'This is a test. ', '\r\n',
     'Goodbye world."""'
-  );
+  ].join(''));
 
   expect(parsed).toEqual({
     a: 1,
@@ -169,13 +170,13 @@ test('it should parse MLBS with \\r\\n newlines and preserve them in the value',
 });
 
 test('it should parse MLBS with \\r\\n newlines and preserve them in the value - even with LF at TOML file level', () => {
-  const parsed = parse(
-    'a = 1' + '\n' +
-    'text = """' + '\r\n' +
-    'Hello world ' + '\r\n' +
-    'This is a test. ' + '\r\n' +
-    'Goodbye world."""' + '\n'
-  );
+  const parsed = parse([
+    'a = 1', '\n',
+    'text = """', '\r\n',
+    'Hello world ', '\r\n',
+    'This is a test. ', '\r\n',
+    'Goodbye world."""'
+  ].join(''));
 
   expect(parsed).toEqual({
     a: 1,
@@ -185,13 +186,13 @@ test('it should parse MLBS with \\r\\n newlines and preserve them in the value -
 });
 
 test('it should parse MLBS with mixed newlines and preserve them in the value', () => {
-  const parsed = parse(
-    'a = 1' + '\n' +
-    'text = """' + '\r\n' +
-    'Hello world ' + '\n' +
-    'This is a test. ' + '\r\n' +
-    'Goodbye world."""' + '\n'
-  );
+  const parsed = parse([
+    'a = 1', '\n',
+    'text = """', '\r\n',
+    'Hello world ', '\n',
+    'This is a test. ', '\r\n',
+    'Goodbye world."""', '\n'
+  ].join(''));
 
   expect(parsed).toEqual({
     a: 1,
@@ -201,10 +202,10 @@ test('it should parse MLBS with mixed newlines and preserve them in the value', 
 });
 
 test('it should parse unsafe integers as bigint by default', () => {
-  const parsed = parse(`
-big_pos = 9223372036854775807
-big_neg = -9223372036854775808
-`);
+  const parsed = parse(dedent`
+    big_pos = 9223372036854775807
+    big_neg = -9223372036854775808
+  `);
 
   expect(typeof parsed.big_pos).toBe('bigint');
   expect(typeof parsed.big_neg).toBe('bigint');
@@ -213,11 +214,11 @@ big_neg = -9223372036854775808
 });
 
 test('it should keep safe integers as number by default', () => {
-  const parsed = parse(`
-small = 42
-safe_max = 9007199254740991
-safe_min = -9007199254740991
-`);
+  const parsed = parse(dedent`
+    small = 42
+    safe_max = 9007199254740991
+    safe_min = -9007199254740991
+  `);
 
   expect(typeof parsed.small).toBe('number');
   expect(typeof parsed.safe_max).toBe('number');
@@ -239,19 +240,19 @@ test('it should accept raw UTF-8 bytes that start with UTF-8 BOM', () => {
 });
 
 test('it should parse array-of-tables with non-contiguous nested sub-tables', () => {
-  const parsed = parse(`
-[[y]]
-a = 1
+  const parsed = parse(dedent`
+    [[y]]
+    a = 1
 
-[[c]]
-b = 2
+    [[c]]
+    b = 2
 
-[[y."!"]]
-ll = 3
+    [[y."!"]]
+    ll = 3
 
-[[y]]
-k33 = 4597
-`);
+    [[y]]
+    k33 = 4597
+  `);
 
   // `[[y]]` is an array-of-tables: each `[[y]]` header starts a new entry.
   // `[[y."!"]]` is a nested array-of-tables under the FIRST entry's `!` key
