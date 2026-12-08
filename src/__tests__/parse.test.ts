@@ -1,4 +1,5 @@
 import { parse } from '../';
+import dedent from 'dedent';
 
 test('it should parse example from readme', () => {
   const parsed = parse(`
@@ -14,6 +15,67 @@ name = "Tim"`);
     owner: {
       name: 'Tim'
     }
+  });
+});
+
+describe('table definition order', () => {
+  // TOML 1.0.0, Table section: "Dotted keys create and define a table for each key part
+  // before the last one" and "redefining such tables using a [table] header is not allowed."
+  test.each([
+    [
+      'rejects a header redefining tables created by a dotted key',
+      dedent`
+        [a]
+        b.c.d = 1
+
+        [a.b]
+      `
+    ],
+    [
+      'rejects a header redefining a table created by a dotted key in an array entry',
+      dedent`
+        [[fruit]]
+        id = "red"
+        apple.color = "red"
+
+        [fruit.apple]
+        texture = "matte"
+      `
+    ]
+  ])('%s', (_description, source) => {
+    expect(() => parse(source)).toThrow();
+  });
+
+  // TOML 1.0.0, Table section: "Defining tables out-of-order is discouraged." The example
+  // explicitly says "defining a super-table afterward is ok." It also says, "The [table] form
+  // can, however, be used to define sub-tables within tables defined via dotted keys."
+  test('allows defining an omitted parent table after its child header', () => {
+    const parsed = parse(dedent`
+      [a.b.c]
+      d = 1
+
+      [a.b]
+      more = "something"
+    `);
+
+    expect(parsed).toEqual({
+      a: {
+        b: {
+          c: { d: 1 },
+          more: 'something'
+        }
+      }
+    });
+  });
+
+  test('allows defining an omitted super-table after a deeper header', () => {
+    const parsed = parse(dedent`
+      [x.y.z.w]
+
+      [x]
+    `);
+
+    expect(parsed).toEqual({ x: { y: { z: { w: {} } } } });
   });
 });
 
