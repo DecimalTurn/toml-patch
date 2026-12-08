@@ -7844,6 +7844,88 @@ describe('undefined handling in patch', () => {
       ` + '\n');
   });
 
+  test('should remove a nested table while adding a table with nested data', () => {
+    const existing = dedent`
+      [r.ref-rule.main]
+      source = "codehost"
+
+      [r.ref-rule.release]
+      source = "codehost"
+
+      [r.ref-rule.release.desired]
+      approvals = 1
+      ` + '\n';
+
+    const updated = parse(existing);
+    delete updated.r['ref-rule'].release;
+    updated.r['ref-rule'].dev = {
+      source: 'codehost',
+      desired: { approvals: 1 }
+    };
+
+    expect(patch(existing, updated)).toEqual(dedent`
+      [r.ref-rule.main]
+      source = "codehost"
+
+      [r.ref-rule.dev]
+      source = "codehost"
+
+      [r.ref-rule.dev.desired]
+      approvals = 1
+      ` + '\n');
+  });
+
+  test('renaming a dotted key does not rename a same-named inline key', () => {
+    const existing = dedent`
+      a.b = { b.c = 1 }
+      ` + '\n';
+    const updated = parse(existing);
+    updated.a.d = updated.a.b;
+    delete updated.a.b;
+
+    const result = patch(existing, updated);
+    expect(result).toEqual(dedent`
+      a.d = { b.c = 1 }
+      ` + '\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('renaming a dotted-key subtree in an AOT entry also renames descendant sections', () => {
+    const existing = dedent`
+      [[root]]
+      release.source = "codehost"
+
+      [root.release.desired]
+      approvals = 1
+      ` + '\n';
+    const updated = parse(existing);
+    updated.root[0].dev = updated.root[0].release;
+    delete updated.root[0].release;
+
+    const result = patch(existing, updated);
+    expect(result).toEqual(dedent`
+      [[root]]
+      dev.source = "codehost"
+
+      [root.dev.desired]
+      approvals = 1
+      ` + '\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('renaming a dotted key keeps its trailing comment attached', () => {
+    const existing = dedent`
+      a.x = 1 # note
+      ` + '\n';
+    const updated = parse(existing);
+    updated.longname = updated.a;
+    delete updated.a;
+
+    expect(patch(existing, updated)).toEqual(dedent`
+      longname.x = 1 # note
+      ` + '\n');
+  });
+
   // A table array element is technically "inside a JS array", but it
   // represents a TOML [[table-array]] entry rather than an inline array element.
   // The library currently throws in this case (same as inline arrays). The

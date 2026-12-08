@@ -68,6 +68,8 @@
     "fuzz6": "npx -y tsx scripts/fuzz-run6.ts --seed 0 --to 9999 --progress 100",
     "fuzz7": "npx -y tsx scripts/fuzz-run7.ts --seed 0 --to 9999 --progress 100",
     "fuzz8": "npx -y tsx scripts/fuzz-run8.ts --seed 0 --to 9999 --progress 100",
+    "fuzz9": "npx -y tsx scripts/fuzz-run9.ts --seed 0 --to 9999 --progress 100",
+    "fuzz10": "npx -y tsx scripts/fuzz-run10.ts --seed 0 --to 9999 --progress 100 --fast-fail",
     "bench:bundle-size": "node benchmark/bundle-size.mjs",
     "bench:parse": "node benchmark/parse-benchmark.mjs",
     "bench:stringify": "node benchmark/stringify-benchmark.mjs",
