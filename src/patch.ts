@@ -464,10 +464,11 @@ function compactSparseArrays(value: any): any {
  */
 function expandTableArrayAdds(changes: Change[], updated: Document, updatedJs: unknown): Change[] {
   if (!changes.some(change => isAdd(change))) return changes;
+  const updatedAotEntriesByKey = indexDocumentAotEntries(updated);
   const expanded: Change[] = [];
   for (const change of changes) {
-    const firstEntry = isAdd(change) && !tryFindByPath(updated, change.path)
-      ? tryFindByPath(updated, change.path.concat(0))
+    const firstEntry = isAdd(change) && !tryFindByPathWithAotIndex(updated, change.path, updatedAotEntriesByKey)
+      ? tryFindByPathWithAotIndex(updated, change.path.concat(0), updatedAotEntriesByKey)
       : undefined;
     const entries = firstEntry && isTableArray(firstEntry) ? valueAtPath(updatedJs, change.path) : undefined;
     if (!Array.isArray(entries)) {
@@ -479,6 +480,41 @@ function expandTableArrayAdds(changes: Change[], updated: Document, updatedJs: u
     }
   }
   return expanded;
+}
+
+function indexDocumentAotEntries(document: Document): Map<string, TableArray[]> {
+  const entriesByKey = new Map<string, TableArray[]>();
+  for (const item of document.items) {
+    if (!isTableArray(item)) continue;
+    const key = JSON.stringify(item.key.item.value);
+    const entries = entriesByKey.get(key) ?? [];
+    entries.push(item);
+    entriesByKey.set(key, entries);
+  }
+  return entriesByKey;
+}
+
+function indexedAotEntryAtPath(path: Path, entriesByKey: Map<string, TableArray[]>): TableArray | undefined {
+  const index = last(path);
+  const parentPath = path.slice(0, -1);
+  if (!isInteger(index) || !parentPath.every(segment => typeof segment === 'string')) return undefined;
+  return entriesByKey.get(JSON.stringify(parentPath))?.[index];
+}
+
+function findByPathWithAotIndex(
+  document: Document,
+  path: Path,
+  entriesByKey: Map<string, TableArray[]>
+): TreeNode {
+  return indexedAotEntryAtPath(path, entriesByKey) ?? findByPath(document, path);
+}
+
+function tryFindByPathWithAotIndex(
+  document: Document,
+  path: Path,
+  entriesByKey: Map<string, TableArray[]>
+): TreeNode | undefined {
+  return indexedAotEntryAtPath(path, entriesByKey) ?? tryFindByPath(document, path);
 }
 
 function valueAtPath(value: unknown, path: Path): unknown {
@@ -1740,9 +1776,11 @@ function applyChanges(
   //
   // Special consideration, inline comments need to move as-needed
 
+  const updatedAotEntriesByKey = indexDocumentAotEntries(updated);
+
   const mayAddTableArray = changes.some(change => {
     if (!isAdd(change)) return false;
-    const child = findByPath(updated, change.path);
+    const child = findByPathWithAotIndex(updated, change.path, updatedAotEntriesByKey);
     if (child && isTableArray(child)) return true;
 
     const parentPath = change.path.slice(0, -1);
@@ -1820,8 +1858,28 @@ function applyChanges(
   // value. Later changes inside one are already part of that value: applying
   // them again appended a scalar twice (fuzz7 seed 68378).
   const rebuiltArrayPaths: Change['path'][] = [];
+  const inlineAotParentByPath = new Map<string, TreeNode | undefined>();
+  let lastAotAddPathKey: string | undefined;
+  let aotAppendCache: {
+    pathKey: string;
+    entryIndex: number;
+    documentIndex: number;
+    entry: TableArray;
+  } | undefined;
 
   changes.forEach(change => {
+    const parentPath = isAdd(change) ? change.path.slice(0, -1) : undefined;
+    const aotAddPathKey = parentPath &&
+      isInteger(last(change.path)) &&
+      !isInteger(last(parentPath))
+      ? JSON.stringify(parentPath)
+      : undefined;
+    if (aotAddPathKey !== lastAotAddPathKey) {
+      inlineAotParentByPath.clear();
+      if (aotAddPathKey !== aotAppendCache?.pathKey) aotAppendCache = undefined;
+    }
+    lastAotAddPathKey = aotAddPathKey;
+
     if (rebuiltArrayPaths.some(arrayPath =>
       (change.path.length > arrayPath.length || isMove(change))
         && arraysEqual(change.path.slice(0, arrayPath.length), arrayPath)
@@ -1831,7 +1889,7 @@ function applyChanges(
 
     if (isAdd(change)) {
 
-      let child = findByPath(updated, change.path);
+      let child = findByPathWithAotIndex(updated, change.path, updatedAotEntriesByKey);
       const parent_path = change.path.slice(0, -1);
       let index = last(change.path)! as number;
 
@@ -1901,10 +1959,15 @@ function applyChanges(
       // arrives as a section while `key = [...]` stays put — defining the key twice, and
       // re-parsing as the original array nested inside the new element.
       if (is_table_array && isInteger(index) && !isInteger(last(parent_path))) {
-        const existingParent = tryFindByPath(original, parent_path);
-        const existingArray = existingParent && isKeyValue(existingParent)
-          ? existingParent.value
-          : existingParent;
+        const pathKey = JSON.stringify(parent_path);
+        let existingArray = inlineAotParentByPath.get(pathKey);
+        if (!inlineAotParentByPath.has(pathKey)) {
+          const existingParent = tryFindByPath(original, parent_path);
+          existingArray = existingParent && isKeyValue(existingParent)
+            ? existingParent.value
+            : existingParent;
+          inlineAotParentByPath.set(pathKey, existingArray);
+        }
 
         if (existingArray && isInlineArray(existingArray)) {
           const updated_js = convertedUpdated;
@@ -2053,6 +2116,8 @@ function applyChanges(
 
       // Determine the parent node where the new child will be inserted
       let parent: TreeNode;
+      let aotAppendAtDocumentEnd = false;
+      let skipAotCommentNormalization = false;
       if (isTable(child)) {
         parent = original;
       } else if (is_table_array) {
@@ -2061,9 +2126,25 @@ function applyChanges(
         // The index needs to be updated to top-level items
         // to properly account for other items, comments, and nesting
         const document = original as Document;
-        const before = tryFindByPath(document, parent_path.concat(index - 1)) as Block | undefined;
-        const after = tryFindByPath(document, parent_path.concat(index)) as Block | undefined;
-        if (after) {
+        const pathKey = JSON.stringify(parent_path);
+        const cachedAppend = aotAppendCache?.pathKey === pathKey &&
+          aotAppendCache.entryIndex + 1 === index &&
+          aotAppendCache.documentIndex === document.items.length &&
+          document.items[aotAppendCache.documentIndex - 1] === aotAppendCache.entry
+          ? aotAppendCache
+          : undefined;
+        const lastCachedEntryItem = cachedAppend?.entry.items[cachedAppend.entry.items.length - 1];
+        skipAotCommentNormalization = !!cachedAppend &&
+          (!lastCachedEntryItem || !isComment(lastCachedEntryItem));
+        const before = cachedAppend
+          ? cachedAppend.entry
+          : tryFindByPath(document, parent_path.concat(index - 1)) as Block | undefined;
+        const after = cachedAppend
+          ? undefined
+          : tryFindByPath(document, parent_path.concat(index)) as Block | undefined;
+        if (cachedAppend) {
+          index = cachedAppend.documentIndex;
+        } else if (after) {
           index = document.items.indexOf(after);
         } else if (before) {
           index = document.items.indexOf(before) + 1;
@@ -2086,25 +2167,27 @@ function applyChanges(
             // it — otherwise the new [[entry]] header splits the sub-table
             // off and the re-parse re-associates it with the new entry
             // (fuzz seed 742554, a non-contiguous variant of seed 21525).
-            let lastSubTable = index - 1;
-            for (let i = index; i < document.items.length; i++) {
-              const item = document.items[i];
-              if (isTableArray(item)) {
-                const itemKey = (item as TableArray).key.item.value;
-                if (itemKey.length < aotKey.length
-                    && arraysEqual(aotKey.slice(0, itemKey.length), itemKey)) {
-                  break;
+            if (!cachedAppend) {
+              let lastSubTable = index - 1;
+              for (let i = index; i < document.items.length; i++) {
+                const item = document.items[i];
+                if (isTableArray(item)) {
+                  const itemKey = (item as TableArray).key.item.value;
+                  if (itemKey.length < aotKey.length
+                      && arraysEqual(aotKey.slice(0, itemKey.length), itemKey)) {
+                    break;
+                  }
+                }
+                const key = isTable(item) || isTableArray(item)
+                  ? (item as Table | TableArray).key.item.value
+                  : undefined;
+                if (key && key.length > aotKey.length
+                    && arraysEqual(key.slice(0, aotKey.length), aotKey)) {
+                  lastSubTable = i;
                 }
               }
-              const key = isTable(item) || isTableArray(item)
-                ? (item as Table | TableArray).key.item.value
-                : undefined;
-              if (key && key.length > aotKey.length
-                  && arraysEqual(key.slice(0, aotKey.length), aotKey)) {
-                lastSubTable = i;
-              }
+              index = lastSubTable + 1;
             }
-            index = lastSubTable + 1;
             if (isTableArray(child)) {
               child = preserveAotEntryDottedKeys(child, before as TableArray);
             }
@@ -2112,6 +2195,7 @@ function applyChanges(
         } else {
           index = document.items.length;
         }
+        aotAppendAtDocumentEnd = index === document.items.length;
       } else {
         // Walk change.path prefixes from longest to shortest to find the
         // insertion container.  A dotted KeyValue matched by prefix (its key
@@ -2180,7 +2264,13 @@ function applyChanges(
 
       if (isTableArray(parent) || isInlineArray(parent) || isDocument(parent)) {
         if (is_table_array && !isInteger(last(parent_path))) {
-          normalizeAotEntryComments(original, true);
+          const documentItemCount = original.items.length;
+          if (!skipAotCommentNormalization) {
+            normalizeAotEntryComments(original, true);
+          }
+          aotAppendAtDocumentEnd = aotAppendAtDocumentEnd &&
+            index === original.items.length &&
+            documentItemCount === original.items.length;
         }
 
         // Special handling for InlineArray: preserve original trailing comma format
@@ -2353,9 +2443,24 @@ function applyChanges(
           }
           insert(original, parent, childToInsert, resolvedIndex, undefined, inlineHostItems);
           if (restoredKeySegments) restoredInsertContainers.add(parent);
-          let sectionIndex = (original.items as TreeNode[]).indexOf(childToInsert) + 1;
-          for (const table of newEntrySections) {
-            insert(original, original, table, sectionIndex++);
+          if (newEntrySections.length > 0) {
+            let sectionIndex = (original.items as TreeNode[]).indexOf(childToInsert) + 1;
+            for (const table of newEntrySections) {
+              insert(original, original, table, sectionIndex++);
+            }
+          }
+          if (is_table_array && isTableArray(childToInsert) &&
+              newEntrySections.length === 0 &&
+              aotAppendAtDocumentEnd &&
+              original.items[original.items.length - 1] === childToInsert) {
+            aotAppendCache = {
+              pathKey: JSON.stringify(parent_path),
+              entryIndex: change.path[change.path.length - 1] as number,
+              documentIndex: original.items.length,
+              entry: childToInsert,
+            };
+          } else {
+            aotAppendCache = undefined;
           }
         }
       } else if (isInlineTable(parent)) {
