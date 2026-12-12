@@ -862,6 +862,16 @@ test('stringifyRoots fast-path: all inline tables extracted, no scalars at root'
   expect(result).toEqual(expected);
 });
 
+test('stringify handles large root arrays of tables', () => {
+  const itemCount = 150_000;
+  const result = stringify(
+    { items: Array.from({ length: itemCount }, () => ({})) },
+    { inlineTableStart: 1 }
+  );
+
+  expect(result.match(/^\[\[items\]\]$/gm)).toHaveLength(itemCount);
+});
+
 test('table removal and reordering due to inlineTableStart', () => {
 
     const src = dedent`

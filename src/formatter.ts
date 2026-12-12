@@ -77,7 +77,9 @@ export function formatTopLevel(document: Document, format: TomlFormat): Document
         converted_nodes.push(formatTable(node, format.bracketSpacing, format.escapeSequenceUpperCase));
       }
     } else {
-      converted_nodes.push(...formatTableArray(node, format.bracketSpacing, format.escapeSequenceUpperCase));
+      for (const table_array of formatTableArray(node, format.bracketSpacing, format.escapeSequenceUpperCase)) {
+        converted_nodes.push(table_array);
+      }
     }
   }
 
