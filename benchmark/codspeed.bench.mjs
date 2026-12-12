@@ -22,11 +22,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { Bench } from 'tinybench';
 import { withCodSpeed } from '@codspeed/tinybench-plugin';
 import { parse as parseSmol } from 'smol-toml';
-import { patchFixtures } from './patch-fixtures.mjs';
+import { isEquivalentTomlValue, patchFixtures } from './patch-fixtures.mjs';
 
 const rootDir = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const importDist = (file) => import(pathToFileURL(join(rootDir, 'dist', file)).href);
@@ -65,9 +64,12 @@ for (const [scenario, fixtures] of Object.entries(patchFixtures)) {
     const updated = full.parse(fixture.source);
     fixture.update(updated);
 
-    for (const { name, patch } of implementations) {
+    const fixtureImplementations = fixture.implementations
+      ? implementations.filter(({ name }) => fixture.implementations.includes(name))
+      : implementations;
+    for (const { name, patch } of fixtureImplementations) {
       // Check the output once, outside the measured function.
-      if (!isDeepStrictEqual(full.parse(patch(fixture.source, updated)), updated)) {
+      if (!isEquivalentTomlValue(full.parse(patch(fixture.source, updated)), updated)) {
         throw new Error(`patch (${name}) gave the wrong result for ${scenario} ${fixture.name}`);
       }
       bench.add(`patch ${name}: ${scenario} ${fixture.name}`, () => {

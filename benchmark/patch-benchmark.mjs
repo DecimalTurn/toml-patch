@@ -28,7 +28,6 @@
  *   and fails only when the median over all of them still crosses it.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseSmol, stringify as stringifySmol } from 'smol-toml';
@@ -47,7 +46,7 @@ import {
   runProcesses,
   workerTask,
 } from './paired.mjs';
-import { patchFixtures } from './patch-fixtures.mjs';
+import { isEquivalentTomlValue, patchFixtures } from './patch-fixtures.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -141,6 +140,13 @@ const scenarios = [
       ...baselineThresholds('aot-unrelated-scalar-edit'),
     ],
     fixtures: patchFixtures['aot-unrelated-scalar-edit'],
+  },
+  {
+    id: 'aot-bulk-add',
+    title: 'Add many array-of-tables entries',
+    description: 'Add 2,000 entries to a new or existing array of tables.',
+    implementations: patchFixtures['aot-bulk-add'][0].implementations,
+    fixtures: patchFixtures['aot-bulk-add'],
   },
 ];
 
@@ -236,7 +242,7 @@ function verifyFixture(fixture) {
   for (const adapter of adaptersFor(fixture.scenario)) {
     const output = adapter.run(fixture);
     const actual = helper.parse(output);
-    if (!isDeepStrictEqual(actual, fixture.updated)) {
+    if (!isEquivalentTomlValue(actual, fixture.updated)) {
       throw new Error(`${adapter.name} failed semantic validation for ${fixture.key}`);
     }
   }

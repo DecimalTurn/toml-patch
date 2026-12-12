@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 /**
  * Patch fixtures shared by the patch benchmark harness
  * (benchmark/patch-benchmark.mjs) and the CodSpeed benchmarks
@@ -5,8 +7,8 @@
  *
  * A fixture has a TOML `source` and an `update` that edits the parsed document
  * into the patch target. `iterations` is the number of operations one sample of
- * the patch harness runs per implementation, sized for roughly 50–100 ms per
- * sample on the CI runners; CodSpeed ignores it.
+ * the patch harness runs per implementation. The bulk-add fixtures intentionally
+ * use one operation per sample; CodSpeed ignores this value.
  */
 
 const representativeSource = [
@@ -43,6 +45,36 @@ function makeAotSource(familyCount) {
   return `${lines.join('\n')}\n`;
 }
 
+function makeAotEntries(count) {
+  return Array.from({ length: count }, (_, id) => ({ id, name: `item ${id}` }));
+}
+
+export function isEquivalentTomlValue(actual, expected) {
+  if (isDeepStrictEqual(actual, expected)) return true;
+  if (Array.isArray(actual) || Array.isArray(expected)) {
+    return Array.isArray(actual) && Array.isArray(expected) &&
+      actual.length === expected.length &&
+      actual.every((value, index) => isEquivalentTomlValue(value, expected[index]));
+  }
+  if (actual === null || expected === null || typeof actual !== 'object' || typeof expected !== 'object') {
+    return false;
+  }
+
+  const isPlainRecord = (value) => {
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === null || prototype === Object.prototype;
+  };
+  if (!isPlainRecord(actual) || !isPlainRecord(expected)) return false;
+
+  const actualKeys = Object.keys(actual);
+  const expectedKeys = Object.keys(expected);
+  return actualKeys.length === expectedKeys.length &&
+    actualKeys.every(key =>
+      Object.prototype.hasOwnProperty.call(expected, key) &&
+      isEquivalentTomlValue(actual[key], expected[key])
+    );
+}
+
 /** Fixtures by scenario id. */
 export const patchFixtures = {
   'in-place-edit': [{
@@ -68,4 +100,24 @@ export const patchFixtures = {
       document.unrelated_value = 1;
     },
   })),
+  'aot-bulk-add': [
+    {
+      name: 'new-array-2000',
+      source: 'title = "x"\n',
+      iterations: { full: 1 },
+      implementations: ['full'],
+      update(document) {
+        document.items = makeAotEntries(2000);
+      },
+    },
+    {
+      name: 'existing-array-2000',
+      source: 'title = "x"\n\n[[items]]\nid = -1\nname = "seed"\n',
+      iterations: { full: 1 },
+      implementations: ['full'],
+      update(document) {
+        document.items = [{ id: -1, name: 'seed' }, ...makeAotEntries(2000)];
+      },
+    },
+  ],
 };
