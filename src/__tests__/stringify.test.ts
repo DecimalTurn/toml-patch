@@ -749,15 +749,12 @@ test('should stringify emoji as raw character (not unicode escape) from fresh JS
   expect(parsed.text).toBe('hello ☺');
 });
 
-// --- Copilot review #280: stringifyRoots fast-path safety ---
-// These tests exercise the formatter's remove()+insert() sequence during stringify,
-// verifying that skipping emptiedByRemove/hadNonLastRemoval for stringify roots
-// does NOT produce incorrect output.
+// --- Batched top-level table promotion ---
+// These tests verify that regrouping root items preserves section ordering and output.
 
 test('stringifyRoots fast-path: multiple inline tables extracted to sections', () => {
   // All root-level values are inline tables needing extraction (formatTopLevel).
-  // The formatter calls remove() then insert() for each, but the document never
-  // becomes empty between operations — the wasEmptied compensation is never needed.
+  // All root-level values are promoted while retaining their original order.
   const obj = {
     alpha: { x: 1 },
     beta: { y: 2 },
@@ -781,8 +778,7 @@ test('stringifyRoots fast-path: multiple inline tables extracted to sections', (
 });
 
 test('stringifyRoots fast-path: mixed inline tables and plain keys at root', () => {
-  // Some root values are inline tables, some are scalars. The formatter
-  // must remove+insert the tables while leaving scalars in place.
+  // The formatter must keep scalars ahead of the promoted sections.
   const obj = {
     title: 'My App',
     version: '1.0',
@@ -839,9 +835,7 @@ test('stringifyRoots fast-path: nested inline tables extracted at depth 2', () =
 });
 
 test('stringifyRoots fast-path: all inline tables extracted, no scalars at root', () => {
-  // Edge case: root has ONLY inline tables, all extracted. The document
-  // iterates through remove+insert for every item — maximum stress on
-  // the offset accumulation path.
+  // The formatter promotes every root item and positions the resulting sections in order.
   const obj = {
     section_a: { key: 'a' },
     section_b: { key: 'b' },
