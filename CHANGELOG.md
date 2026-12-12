@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Patching (full): improve performance when adding many entries to an array of tables. ([#351])
+
 ### Fixed
 
 - Patching: renaming a table via remove-and-add now carries its dotted-key values and descendant sections to the new key, including within array-of-table entries; trailing comments remain attached. ([#349])
@@ -574,6 +578,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#345]: https://github.com/DecimalTurn/toml-patch/pull/345
 [#346]: https://github.com/DecimalTurn/toml-patch/pull/346
 [#349]: https://github.com/DecimalTurn/toml-patch/pull/349
+[#351]: https://github.com/DecimalTurn/toml-patch/pull/351
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
 [27a02a7]: https://github.com/DecimalTurn/toml-patch/commit/27a02a746533d82026fe6f1fb6771f8e1ba5ac27
