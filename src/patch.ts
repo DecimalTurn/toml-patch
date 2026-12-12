@@ -2146,6 +2146,9 @@ function applyChanges(
           : tryFindByPath(document, parent_path.concat(index)) as Block | undefined;
         if (cachedAppend) {
           index = cachedAppend.documentIndex;
+          if (isTableArray(child)) {
+            child = preserveAotEntryDottedKeys(child, cachedAppend.entry);
+          }
         } else if (after) {
           index = document.items.indexOf(after);
         } else if (before) {

@@ -229,6 +229,29 @@ test('replacing an object in a nested multiline array preserves trailing sibling
     expect(parse(result)).toEqual(obj);
   });
 
+  test('preserves dotted keys when appending consecutive AOT entries', () => {
+    const src = dedent`
+      [[items]]
+      child.value = 1
+    `;
+    const obj = parse(src) as any;
+    obj.items.push({ child: { value: 2 } }, { child: { value: 3 } });
+
+    const result = patch(src, obj);
+
+    expect(result).toEqual(dedent`
+      [[items]]
+      child.value = 1
+
+      [[items]]
+      child.value = 2
+
+      [[items]]
+      child.value = 3
+    `);
+    expect(parse(result)).toEqual(obj);
+  });
+
   test('appending an AOT entry does not drop an empty nested object during dotted-key flattening', () => {
     const src = dedent`
       [[a]]
