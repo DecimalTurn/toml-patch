@@ -155,6 +155,18 @@ test('regression for fuzz seed 40593: date-only value followed by a quoted key',
 });
 
 describe('ParseError messages', () => {
+  test('includes expected and found digit counts in invalid times', () => {
+    expect(() => Array.from(parseTOML('a = 1:02:03'))).toThrow(
+      'Invalid time "1:02:03": hour must be exactly 2 digits, found 1'
+    );
+  });
+
+  test('includes expected and found lines for multiline table headers', () => {
+    expect(() => Array.from(parseTOML('[table\nname]'))).toThrow(
+      "Table header must not contain newlines. Expected closing ']' on line 1, found on line 2"
+    );
+  });
+
   test('should show correct error for leading zeros in integers', () => {
     expect(() => {
       Array.from(parseTOML('a = 01'));

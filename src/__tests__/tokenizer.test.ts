@@ -33,6 +33,21 @@ test('should handle escaped solidus', () => {
   expect([...tokenize(`a = "\\\\"`)]).toMatchSnapshot();
 });
 
+test('a quoted token ends at its closing quote', () => {
+  expect([...tokenize('a = "x"-')].map(token => token.raw)).toEqual(['a', '=', '"x"', '-']);
+});
+
+test('should explain unsupported characters', () => {
+  expect(() => [...tokenize('a = |')]).toThrow(
+    'Unsupported character "|". Expected ALPHANUMERIC'
+  );
+});
+
+test('should explain an unterminated multiline string with an escape at EOF', () => {
+  const input = 'a = """value' + '\\';
+  expect(() => [...tokenize(input)]).toThrow('Check for escape sequences');
+});
+
 test('should reject control characters in unquoted values', () => {
   expect(() => [...tokenize('x = 1.5\u000B')]).toThrow(); // vertical tab
   expect(() => [...tokenize('x = 1.5\u007F')]).toThrow(); // DEL
