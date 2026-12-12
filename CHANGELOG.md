@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Patching: renaming a table via remove-and-add now carries its dotted-key values and descendant sections to the new key, including within array-of-table entries; trailing comments remain attached. ([#349])
+- Parsing: restore contextual diagnostics and reject malformed strings, split numeric and date-time values, invalid fractional times, and multiline dotted keys. ([#350])
+- Stringify: report unsupported values and circular references with their TOML paths. ([#350])
 
 ## [3.3.5] - 2026-11-30
 
@@ -580,6 +582,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#345]: https://github.com/DecimalTurn/toml-patch/pull/345
 [#346]: https://github.com/DecimalTurn/toml-patch/pull/346
 [#349]: https://github.com/DecimalTurn/toml-patch/pull/349
+[#350]: https://github.com/DecimalTurn/toml-patch/issues/350
 [#351]: https://github.com/DecimalTurn/toml-patch/pull/351
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903

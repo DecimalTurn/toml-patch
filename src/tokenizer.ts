@@ -274,7 +274,7 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
           throw new ParseError(
             input,
             findPosition(lines, pos),
-            `Unterminated multiline ${quotes} (possible escape issue)`
+            `Expected close of multiline string with ${quotes}, reached end of file. Check for escape sequences (\\) that may be preventing proper string closure`
           );
         }
       }
@@ -282,7 +282,7 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
       throw new ParseError(
         input,
         findPosition(lines, pos),
-        `Unterminated multiline ${quotes}`
+        `Expected close of multiline string with ${quotes}, reached end of file`
       );
     }
 
@@ -321,13 +321,14 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
       throw new ParseError(
         input,
         findPosition(lines, pos),
-        `Unexpected char "${ch}"`
+        `Unsupported character "${ch}". Expected ALPHANUMERIC, ", ', +, -, or _`
       );
     }
 
     const start = pos;
     let double_quoted = ch === DOUBLE_QUOTE;
     let single_quoted = ch === SINGLE_QUOTE;
+    const starts_quoted = double_quoted || single_quoted;
 
     while (pos < len) {
       // Peek at next character – if none, we're done
@@ -400,6 +401,8 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
       const currentChar = input[pos];
       if (currentChar === DOUBLE_QUOTE && !single_quoted) double_quoted = !double_quoted;
       if (currentChar === SINGLE_QUOTE && !double_quoted) single_quoted = !single_quoted;
+
+      if (starts_quoted && !double_quoted && !single_quoted) break;
 
       if (pos + 1 >= len) break;
 

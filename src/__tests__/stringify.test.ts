@@ -1,4 +1,4 @@
-import { stringify, parse } from '../';
+import { stringify, parse, patch } from '../';
 import dedent from 'dedent';
 import parseTOML from '../parse-toml';
 import parseJS from '../parse-js';
@@ -894,4 +894,48 @@ test('table removal and reordering due to inlineTableStart', () => {
     ` + '\n';
 
   expect(result).toEqual(expected);
+});
+
+describe('stringify error paths', () => {
+  test('reports unsupported values through stringify and patch', () => {
+    const fn = () => 1;
+    expect(() => stringify({ a: { b: [1, fn] } })).toThrow(TypeError);
+    expect(() => stringify({ a: { b: [1, fn] } })).toThrow(
+      'Unsupported value type function at a.b[1]'
+    );
+    expect(() => patch('a = 1\n', { a: Symbol('s') })).toThrow(
+      'Unsupported value type symbol at a'
+    );
+  });
+
+  test('formats paths with quoted keys and array indices', () => {
+    expect(() => stringify({ 'a.b': [{ 'unsafe key': Symbol('s') }] })).toThrow(
+      'Unsupported value type symbol at "a.b"[0]."unsafe key"'
+    );
+  });
+
+  test('reports circular objects and arrays at the cycle path', () => {
+    const root: { a: { b: Record<string, unknown> } } = { a: { b: {} } };
+    root.a.b.back = root;
+    expect(() => stringify(root)).toThrow(
+      'Cannot stringify a circular structure at a.b.back'
+    );
+
+    const values: unknown[] = [];
+    values.push(values);
+    expect(() => stringify({ values })).toThrow(
+      'Cannot stringify a circular structure at values[0]'
+    );
+  });
+
+  test('allows shared references that are not circular', () => {
+    const shared = { x: 1 };
+    expect(stringify({ a: shared, b: shared })).toBe(
+      '[a]\nx = 1\n\n[b]\nx = 1\n'
+    );
+  });
+
+  test('reports unsupported root values', () => {
+    expect(() => stringify(() => 1)).toThrow('Unsupported value type function at (root)');
+  });
 });

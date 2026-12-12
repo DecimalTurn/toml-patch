@@ -154,13 +154,13 @@ function validateTimeDigits(
   raw: string, input: string, loc: any
 ): void {
   if (hour.length !== 2) {
-    throw new ParseError(input, loc, `"${raw}": hour must be 2 digits`);
+    throw new ParseError(input, loc, `Invalid time "${raw}": hour must be exactly 2 digits, found ${hour.length}`);
   }
   if (minute.length !== 2) {
-    throw new ParseError(input, loc, `"${raw}": minute must be 2 digits`);
+    throw new ParseError(input, loc, `Invalid time "${raw}": minute must be exactly 2 digits, found ${minute.length}`);
   }
   if (second && second.length !== 2) {
-    throw new ParseError(input, loc, `"${raw}": second must be 2 digits`);
+    throw new ParseError(input, loc, `Invalid time "${raw}": second must be exactly 2 digits, found ${second.length}`);
   }
 }
 
@@ -359,6 +359,16 @@ function comment(cursor: Cursor<Token>): Comment {
   };
 }
 
+function requireSameLineKeyPart(cursor: Cursor<Token>, dot: Token, line: number, input: string): void {
+  if (dot.loc.start.line !== line || cursor.done || cursor.value!.loc.start.line !== line) {
+    throw new ParseError(
+      input,
+      cursor.done ? dot.loc.end : cursor.value!.loc.start,
+      cursor.done ? `Expected a key after "."` : `A dotted key must be on one line`
+    );
+  }
+}
+
 function table(cursor: Cursor<Token>, input: string): Table | TableArray {
   // Table or TableArray
   //
@@ -472,6 +482,7 @@ function table(cursor: Cursor<Token>, input: string): Table | TableArray {
     const dot = cursor.value!;
 
     cursor.next();
+    requireSameLineKeyPart(cursor, dot, key.loc!.start.line, input);
     
     // Validate each part of a dotted table key
     const partRaw = cursor.value!.raw;
@@ -499,17 +510,16 @@ function table(cursor: Cursor<Token>, input: string): Table | TableArray {
   // Example invalid TOML (table/newline-01): [tbl\n]
   // Example invalid TOML (table/newline-03): ["tbl"\n]
   if (!cursor.done) {
-    const headerStartLine = is_table
-      ? key.loc!.start.line
-      : key.loc!.start.line; // Both use the opening bracket line
+    const headerStartLine = key.loc!.start.line;
+    const foundLine = cursor.value!.loc.start.line;
     
-    if (cursor.value!.loc.start.line !== headerStartLine) {
+    if (foundLine !== headerStartLine) {
       throw new ParseError(
         input,
         cursor.value!.loc.start,
         is_table
-          ? `Table header must be single-line`
-          : `Array of Tables header must be single-line`
+          ? `Table header must not contain newlines. Expected closing ']' on line ${headerStartLine}, found on line ${foundLine}`
+          : `Unclosed array of tables header: expected closing ']]' on line ${headerStartLine}, found newline`
       );
     }
   }
@@ -652,7 +662,10 @@ function datetime(cursor: Cursor<Token>, input: string): DateTime {
     cursor.peek().value!.type === TokenType.Literal &&
     dateFormatHelper.IS_FULL_DATE.test(raw) &&
     /^\d/.test(cursor.peek().value!.raw) &&
-    dateFormatHelper.IS_FULL_TIME.test(cursor.peek().value!.raw)
+    dateFormatHelper.IS_FULL_TIME.test(cursor.peek().value!.raw) &&
+    cursor.peek().value!.loc.start.line === loc.end.line &&
+    cursor.peek().value!.loc.start.column === loc.end.column + 1 &&
+    getLine(input, loc.end)[loc.end.column] === ' '
   ) {
     const start = loc.start;
 
@@ -665,11 +678,14 @@ function datetime(cursor: Cursor<Token>, input: string): DateTime {
     const start = loc.start;
 
     cursor.next();
+    requireAdjacent(loc, cursor.value!.loc, input, 'DateTime');
 
     if (cursor.peek().done || cursor.peek().value!.type !== TokenType.Literal) {
       throw new ParseError(input, cursor.value!.loc.end, `Expected fractional value for DateTime`);
     }
+    const dot = cursor.value!.loc;
     cursor.next();
+    requireAdjacent(dot, cursor.value!.loc, input, 'DateTime');
 
     loc = { start, end: cursor.value!.loc.end };
     raw += `.${cursor.value!.raw}`;
@@ -815,47 +831,13 @@ function validateDateTimeFormat(raw: string, input: string, loc: any): void {
     }
   }
 
-  // First, ensure the overall shape is valid (anchors matter).
-  // This catches cases where regexes below might partially match a prefix and ignore trailing junk.
-  const validDateTimePattern =
-    /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?$/;
-  const validTimePattern = /^\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?$/;
-
-  if (!validDateTimePattern.test(raw) && !validTimePattern.test(raw)) {
-    // Date cannot end with trailing T without a time component
-    if (/^\d{4}-\d{2}-\d{2}T$/.test(raw)) {
-      throw new ParseError(
-        input,
-        loc,
-        `"${raw}": 'T' requires time component`
-      );
-    }
-
-    // Any unexpected character immediately after a date-only value.
-    // Exclude T/t (date-time separators) from this check.
-    if (/^\d{4}-\d{2}-\d{2}[a-su-zA-SU-Z]/.test(raw)) {
-      throw new ParseError(input, loc, `Invalid date "${raw}": unexpected character after date`);
-    }
-
-    // Missing separator between date and time
-    if (/^\d{4}-\d{2}-\d{2}\d{2}:\d{2}/.test(raw)) {
-      throw new ParseError(
-        input,
-        loc,
-        `"${raw}": missing 'T' or space separator`
-      );
-    }
-
-    throw new ParseError(input, loc, `Invalid datetime "${raw}"`);
-  }
-
   // Check for year with wrong number of digits (must be exactly 4)
   const yearMatch = raw.match(/^(\d+)-/);
   if (yearMatch && yearMatch[1].length !== 4) {
     throw new ParseError(
       input,
       loc,
-      `"${raw}": year must be 4 digits`
+      `Invalid date "${raw}": year must be exactly 4 digits, found ${yearMatch[1].length}`
     );
   }
 
@@ -869,32 +851,53 @@ function validateDateTimeFormat(raw: string, input: string, loc: any): void {
       throw new ParseError(
         input,
         loc,
-        `"${raw}": month must be 2 digits`
+        `Invalid date "${raw}": month must be exactly 2 digits, found ${month.length}`
       );
     }
     if (day.length !== 2) {
       throw new ParseError(
         input,
         loc,
-        `"${raw}": day must be 2 digits`
+        `Invalid date "${raw}": day must be exactly 2 digits, found ${day.length}`
       );
     }
   }
   
   // Check for time with wrong number of digits for hour/minute/second
-  const timePattern = /[T ](\d+):(\d+)(?::(\d+))?/;
+  const timePattern = /[Tt ](\d+):(\d+)(?::(\d+))?/;
   const timeMatch = raw.match(timePattern);
   if (timeMatch) {
     const [, hour, minute, second] = timeMatch;
     validateTimeDigits(hour, minute, second, raw, input, loc);
   }
-  
-  // Check for standalone time (no date prefix)
+
+  // Check for standalone time (no date prefix).
   const timeOnlyPattern = /^(\d+):(\d+)(?::(\d+))?/;
   const timeOnlyMatch = raw.match(timeOnlyPattern);
   if (timeOnlyMatch && !dateMatch) {
     const [, hour, minute, second] = timeOnlyMatch;
     validateTimeDigits(hour, minute, second, raw, input, loc);
+  }
+
+  // Validate the overall shape after reporting specific digit-count errors.
+  const validDateTimePattern =
+    /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?$/;
+  const validTimePattern = /^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+  if (!validDateTimePattern.test(raw) && !validTimePattern.test(raw)) {
+    if (/^\d{4}-\d{2}-\d{2}T$/.test(raw)) {
+      throw new ParseError(input, loc, `"${raw}": 'T' requires time component`);
+    }
+
+    if (/^\d{4}-\d{2}-\d{2}[a-su-zA-SU-Z]/.test(raw)) {
+      throw new ParseError(input, loc, `Invalid date "${raw}": unexpected character after date`);
+    }
+
+    if (/^\d{4}-\d{2}-\d{2}\d{2}:\d{2}/.test(raw)) {
+      throw new ParseError(input, loc, `"${raw}": missing 'T' or space separator`);
+    }
+
+    throw new ParseError(input, loc, `Invalid datetime "${raw}"`);
   }
   
   // Extract components for range validation (now we know they have the right length)
@@ -928,6 +931,12 @@ function validateDateTimeFormat(raw: string, input: string, loc: any): void {
   } else if (timeOnlyMatchExact) {
     const [, hour, minute, second] = timeOnlyMatchExact;
     validateTimeRange(hour, minute, second, raw, input, loc);
+  }
+}
+
+function requireAdjacent(prev: Location, next: Location, input: string, what: string): void {
+  if (next.start.line !== prev.end.line || next.start.column !== prev.end.column) {
+    throw new ParseError(input, next.start, `${what} cannot contain whitespace`);
   }
 }
 
@@ -987,7 +996,7 @@ function float(cursor: Cursor<Token>, input: string): Float {
         throw new ParseError(
           input,
           loc.start,
-          `Float: digit required before dot`
+          `Invalid float: decimal point must be preceded by at least one digit`
         );
       }
       
@@ -1000,11 +1009,14 @@ function float(cursor: Cursor<Token>, input: string): Float {
     // -> Don't have to handle "4." (i.e. nothing behind decimal place)
 
     cursor.next();
+    requireAdjacent(loc, cursor.value!.loc, input, 'Float');
 
     if (cursor.peek().done || cursor.peek().value!.type !== TokenType.Literal) {
       throw new ParseError(input, cursor.value!.loc.end, `Expected fraction value for Float`);
     }
+    const dot = cursor.value!.loc;
     cursor.next();
+    requireAdjacent(dot, cursor.value!.loc, input, 'Float');
 
     raw += `.${cursor.value!.raw}`;
     loc = { start, end: cursor.value!.loc.end };
@@ -1214,6 +1226,7 @@ function keyValue(cursor: Cursor<Token>, input: string): Array<KeyValue | Commen
     cursor.next();
     const dot = cursor.value!;
     cursor.next();
+    requireSameLineKeyPart(cursor, dot, key.loc.end.line, input);
 
     // Validate each part of a dotted key
     const partRaw = cursor.value!.raw;
@@ -1367,7 +1380,7 @@ function walkValue(cursor: Cursor<Token>, input: string): Array<Value | Comment>
     throw new ParseError(
       input,
       cursor.value!.loc.start,
-      `Number cannot start with a dot`
+      `Invalid number: cannot start with a dot. Numbers must start with a digit`
     );
   } else {
     throw new ParseError(

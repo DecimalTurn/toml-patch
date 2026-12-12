@@ -14,7 +14,7 @@ import {
 } from './generate';
 import { TomlFormat } from './toml-format';
 import { formatTopLevel, formatEmptyLines, formatNestedTablesMultiline, normalizeGeneratedInlineRows } from './formatter';
-import { isObject, isString, isBigInt, isInteger, isFloat, isBoolean, isDate, isTemporal } from './utils';
+import { isString, isBigInt, isInteger, isFloat, isBoolean, isDate, isTemporal } from './utils';
 import { isSmolTomlDate, smolTomlDateToNative } from './smol-toml-date';
 import { insert, applyWrites, applyBracketSpacing, applyTrailingComma, markStringifyRoot, setRootIndentWidth, shiftNode } from './writer';
 import { prepareInsertedNestedInlineContainer } from './inline-layout';
@@ -33,13 +33,23 @@ export default function parseJS(
   parentIsMultiline = false
 ): Document {
   value = toJSON(value);
+  if (value === null || typeof value !== 'object') {
+    const type = value === null ? 'null' : typeof value;
+    throw new TypeError(`Unsupported value type ${type} at (root)`);
+  }
 
   const document = generateDocument();
   // Enable stringify fast paths in the writer — no comments, no removals.
   markStringifyRoot(document);
   setRootIndentWidth(document, format.indentWidth);
-  for (const item of walkObject(value, format, depth, parentIsMultiline)) {
-    insert(document, document, item);
+  const active = new WeakSet<object>();
+  active.add(value);
+  try {
+    for (const item of walkObject(value, format, depth, parentIsMultiline, [], active)) {
+      insert(document, document, item);
+    }
+  } finally {
+    active.delete(value);
   }
   applyWrites(document);
 
@@ -76,17 +86,26 @@ export default function parseJS(
 function* walkObject(
   object: any,
   format: TomlFormat,
-  depth = 0,
-  parentIsMultiline = false
+  depth: number,
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>
 ): IterableIterator<KeyValue> {
   for (const key of Object.keys(object)) {
     const rawValue = object[key];
     if (rawValue === undefined) continue;
     const value = toJSON(rawValue);
     if (value === undefined) continue;
+    path.push(key);
+    let childValue: Value;
+    try {
+      childValue = walkValue(value, format, depth, parentIsMultiline, path, active);
+    } finally {
+      path.pop();
+    }
     yield generateKeyValue(
       [key],
-      walkValue(value, format, depth, parentIsMultiline),
+      childValue,
       depth > 0 && !parentIsMultiline,
       format.escapeSequenceUpperCase
     );
@@ -128,15 +147,17 @@ function walkValue(
   value: any,
   format: TomlFormat,
   depth: number,
-  parentIsMultiline: boolean
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>
 ): Value {
   const minimumDecimals = format.minimumDecimals ?? 0;
 
   if (value === null) {
-    throw new Error('"null" values are not supported');
+    throw new TypeError(`"null" values are not supported at ${formatValuePath(path)}`);
   }
   if (value === undefined) {
-    throw new Error('"undefined" values are not supported inside arrays');
+    throw new TypeError(`"undefined" values are not supported inside arrays at ${formatValuePath(path)}`);
   }
 
   if (isString(value)) {
@@ -159,18 +180,44 @@ function walkValue(
     return generateDateTime(smolTomlDateToNative(value), format.truncateZeroTimeInDates, format.minimumTimeDecimals ?? 0);
   } else if (isDate(value)) {
     return generateDateTime(value, format.truncateZeroTimeInDates, format.minimumTimeDecimals ?? 0);
-  } else if (Array.isArray(value)) {
-    return walkInlineArray(value, format, depth, parentIsMultiline);
+  } else if (typeof value !== 'object') {
+    throw new TypeError(`Unsupported value type ${typeof value} at ${formatValuePath(path)}`);
   } else {
-    return walkInlineTable(value, format, depth, parentIsMultiline);
+    if (active.has(value)) {
+      throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
+    }
+    active.add(value);
+    try {
+      return Array.isArray(value)
+        ? walkInlineArray(value, format, depth, parentIsMultiline, path, active)
+        : walkInlineTable(value, format, depth, parentIsMultiline, path, active);
+    } finally {
+      active.delete(value);
+    }
   }
+}
+
+function formatValuePath(path: Array<string | number>): string {
+  let result = '';
+  for (const segment of path) {
+    if (typeof segment === 'number') {
+      result += `[${segment}]`;
+      continue;
+    }
+
+    if (result) result += '.';
+    result += /^[A-Za-z0-9_-]+$/.test(segment) ? segment : JSON.stringify(segment);
+  }
+  return result || '(root)';
 }
 
 function walkInlineArray(
   value: Array<any>,
   format: TomlFormat,
   depth: number,
-  parentIsMultiline: boolean
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>
 ): InlineArray {
   const inline_array = generateInlineArray();
   const multiline = !(value.length === 0 && depth > 0) &&
@@ -179,8 +226,14 @@ function walkInlineArray(
   setRootIndentWidth(inline_array, format.indentWidth);
   markStringifyRoot(inline_array);
   if (!multiline) {
-    for (const element of value) {
-      const item = walkValue(element, format, depth + 1, multiline);
+    for (let index = 0; index < value.length; index++) {
+      path.push(index);
+      let item: Value;
+      try {
+        item = walkValue(toJSON(value[index]), format, depth + 1, multiline, path, active);
+      } finally {
+        path.pop();
+      }
       const inline_array_item = generateInlineItem(item);
 
       appendCompactInlineItem(inline_array, inline_array_item, format);
@@ -192,8 +245,14 @@ function walkInlineArray(
     }
     return inline_array;
   }
-  for (const element of value) {
-    const item = walkValue(element, format, depth + 1, multiline);
+  for (let index = 0; index < value.length; index++) {
+    path.push(index);
+    let item: Value;
+    try {
+      item = walkValue(toJSON(value[index]), format, depth + 1, multiline, path, active);
+    } finally {
+      path.pop();
+    }
     const inline_array_item = generateInlineItem(item);
 
     prepareInsertedNestedInlineContainer(inline_array, inline_array_item, format.indentWidth);
@@ -210,11 +269,10 @@ function walkInlineTable(
   value: object,
   format: TomlFormat,
   depth: number,
-  parentIsMultiline: boolean
-): InlineTable | Value {
-  value = toJSON(value);
-  if (!isObject(value)) return walkValue(value, format, depth, parentIsMultiline);
-
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>
+): InlineTable {
   const inline_table = generateInlineTable();
   const multiline = !(Object.keys(value).length === 0 && depth > 0) &&
     resolveInlineContainerLayout('table', depth, parentIsMultiline, format);
@@ -222,7 +280,7 @@ function walkInlineTable(
   setRootIndentWidth(inline_table, format.indentWidth);
   markStringifyRoot(inline_table);
   if (!multiline) {
-    for (const item of walkObject(value, format, depth + 1, multiline)) {
+    for (const item of walkObject(value, format, depth + 1, multiline, path, active)) {
       appendCompactInlineItem(inline_table, generateInlineItem(item), format);
     }
     if (inline_table.items.length > 0 && format.trailingComma) {
@@ -232,7 +290,7 @@ function walkInlineTable(
     }
     return inline_table;
   }
-  for (const item of walkObject(value, format, depth + 1, multiline)) {
+  for (const item of walkObject(value, format, depth + 1, multiline, path, active)) {
     const inline_table_item = generateInlineItem(item);
 
     insert(inline_table, inline_table, inline_table_item);
