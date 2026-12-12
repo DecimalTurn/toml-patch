@@ -464,7 +464,9 @@ function compactSparseArrays(value: any): any {
  */
 function expandTableArrayAdds(changes: Change[], updated: Document, updatedJs: unknown): Change[] {
   if (!changes.some(change => isAdd(change))) return changes;
-  const updatedAotEntriesByKey = indexDocumentAotEntries(updated);
+  const updatedAotEntriesByKey = changes.some(isAdd)
+    ? indexDocumentAotEntries(updated)
+    : new Map<string, TableArray[]>();
   const expanded: Change[] = [];
   for (const change of changes) {
     const firstEntry = isAdd(change) && !tryFindByPathWithAotIndex(updated, change.path, updatedAotEntriesByKey)
