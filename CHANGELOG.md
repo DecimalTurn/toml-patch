@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stringify: improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
 
 ### Fixed
@@ -573,6 +574,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#332]: https://github.com/DecimalTurn/toml-patch/pull/332
 [#333]: https://github.com/DecimalTurn/toml-patch/pull/333
 [#335]: https://github.com/DecimalTurn/toml-patch/issues/335
+[#341]: https://github.com/DecimalTurn/toml-patch/pull/341
 [#342]: https://github.com/DecimalTurn/toml-patch/issues/342
 [#344]: https://github.com/DecimalTurn/toml-patch/pull/344
 [#345]: https://github.com/DecimalTurn/toml-patch/pull/345

@@ -1310,6 +1310,92 @@ export function shiftNode(
   } = options;
   const start_line = node.loc.start.line;
 
+  if (columns === 0) {
+    function shiftLines(current: TreeNode): void {
+      switch (current.type) {
+        case NodeType.Document: {
+          const document = current as Document;
+          for (let i = 0; i < document.items.length; i++) shiftLines(document.items[i]);
+          break;
+        }
+        case NodeType.Table: {
+          const table = current as Table;
+          table.loc.start.line += lines;
+          table.loc.end.line += lines;
+          shiftLines(table.key);
+          for (let i = 0; i < table.items.length; i++) shiftLines(table.items[i]);
+          break;
+        }
+        case NodeType.TableKey: {
+          const tableKey = current as TableKey;
+          tableKey.loc.start.line += lines;
+          tableKey.loc.end.line += lines;
+          shiftLines(tableKey.item);
+          break;
+        }
+        case NodeType.TableArray: {
+          const tableArray = current as TableArray;
+          tableArray.loc.start.line += lines;
+          tableArray.loc.end.line += lines;
+          shiftLines(tableArray.key);
+          for (let i = 0; i < tableArray.items.length; i++) shiftLines(tableArray.items[i]);
+          break;
+        }
+        case NodeType.TableArrayKey: {
+          const tableArrayKey = current as TableArrayKey;
+          tableArrayKey.loc.start.line += lines;
+          tableArrayKey.loc.end.line += lines;
+          shiftLines(tableArrayKey.item);
+          break;
+        }
+        case NodeType.KeyValue: {
+          const keyValue = current as KeyValue;
+          keyValue.loc.start.line += lines;
+          keyValue.loc.end.line += lines;
+          shiftLines(keyValue.key);
+          shiftLines(keyValue.value);
+          break;
+        }
+        case NodeType.InlineArray: {
+          const array = current as InlineArray;
+          array.loc.start.line += lines;
+          array.loc.end.line += lines;
+          for (let i = 0; i < array.items.length; i++) shiftLines(array.items[i]);
+          break;
+        }
+        case NodeType.InlineItem: {
+          const item = current as InlineItem;
+          item.loc.start.line += lines;
+          item.loc.end.line += lines;
+          shiftLines(item.item);
+          break;
+        }
+        case NodeType.InlineTable: {
+          const table = current as InlineTable;
+          table.loc.start.line += lines;
+          table.loc.end.line += lines;
+          for (let i = 0; i < table.items.length; i++) shiftLines(table.items[i]);
+          break;
+        }
+        case NodeType.Key:
+        case NodeType.String:
+        case NodeType.Integer:
+        case NodeType.Float:
+        case NodeType.Boolean:
+        case NodeType.DateTime:
+        case NodeType.Comment:
+          current.loc.start.line += lines;
+          current.loc.end.line += lines;
+          break;
+        default:
+          throw new Error(`Unrecognized node type "${current.type}"`);
+      }
+    }
+
+    shiftLines(node);
+    return node;
+  }
+
   // Fast path for leaf nodes (no children to traverse)
   const type = node.type;
   if (type === NodeType.Key || type === NodeType.String ||
@@ -1413,29 +1499,81 @@ export function shiftNode(
     node.loc.end.line += lines;
   };
 
-  traverse(node, {
-    [NodeType.Table]: move,
-    [NodeType.TableKey]: move,
-    [NodeType.TableArray]: move,
-    [NodeType.TableArrayKey]: move,
-    [NodeType.KeyValue](node) {
-      const onFirstLine = !first_line_only || node.loc.start.line === start_line;
-      move(node);
-      if (onFirstLine) {
-        node.equals += columns;
+  function visit(current: TreeNode): void {
+    switch (current.type) {
+      case NodeType.Document: {
+        const document = current as Document;
+        for (let i = 0; i < document.items.length; i++) visit(document.items[i]);
+        break;
       }
-    },
-    [NodeType.Key]: move,
-    [NodeType.String]: move,
-    [NodeType.Integer]: move,
-    [NodeType.Float]: move,
-    [NodeType.Boolean]: move,
-    [NodeType.DateTime]: move,
-    [NodeType.InlineArray]: move,
-    [NodeType.InlineItem]: move,
-    [NodeType.InlineTable]: move,
-    [NodeType.Comment]: move
-  });
+      case NodeType.Table: {
+        const table = current as Table;
+        move(table);
+        visit(table.key);
+        for (let i = 0; i < table.items.length; i++) visit(table.items[i]);
+        break;
+      }
+      case NodeType.TableKey: {
+        const tableKey = current as TableKey;
+        move(tableKey);
+        visit(tableKey.item);
+        break;
+      }
+      case NodeType.TableArray: {
+        const tableArray = current as TableArray;
+        move(tableArray);
+        visit(tableArray.key);
+        for (let i = 0; i < tableArray.items.length; i++) visit(tableArray.items[i]);
+        break;
+      }
+      case NodeType.TableArrayKey: {
+        const tableArrayKey = current as TableArrayKey;
+        move(tableArrayKey);
+        visit(tableArrayKey.item);
+        break;
+      }
+      case NodeType.KeyValue: {
+        const keyValue = current as KeyValue;
+        const onFirstLine = !first_line_only || keyValue.loc.start.line === start_line;
+        move(keyValue);
+        if (onFirstLine) keyValue.equals += columns;
+        visit(keyValue.key);
+        visit(keyValue.value);
+        break;
+      }
+      case NodeType.InlineArray: {
+        const array = current as InlineArray;
+        move(array);
+        for (let i = 0; i < array.items.length; i++) visit(array.items[i]);
+        break;
+      }
+      case NodeType.InlineItem: {
+        const item = current as InlineItem;
+        move(item);
+        visit(item.item);
+        break;
+      }
+      case NodeType.InlineTable: {
+        const table = current as InlineTable;
+        move(table);
+        for (let i = 0; i < table.items.length; i++) visit(table.items[i]);
+        break;
+      }
+      case NodeType.Key:
+      case NodeType.String:
+      case NodeType.Integer:
+      case NodeType.Float:
+      case NodeType.Boolean:
+      case NodeType.DateTime:
+      case NodeType.Comment:
+        move(current);
+        break;
+      default:
+        throw new Error(`Unrecognized node type "${current.type}"`);
+    }
+  }
+
+  visit(node);
 
   return node;
 }
