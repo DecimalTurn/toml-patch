@@ -13,6 +13,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 - Stringify (full): improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
+- Patching (full): skip diffing unchanged infinities and same-sign NaNs while still applying sign changes. ([#350])
 - Parsing (lite): use shorter parser errors to help stay within the bundle size budget. ([#350])
 
 ### Fixed
