@@ -45,6 +45,15 @@ function makeAotSource(familyCount) {
   return `${lines.join('\n')}\n`;
 }
 
+function makeFlatScalarSource(keyCount) {
+  const lines = Array.from({ length: keyCount }, (_, index) =>
+    `setting_${String(index).padStart(4, '0')} = ${index}`
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+const largeFlatScalarSource = makeFlatScalarSource(4096);
+
 function makeAotEntries(count) {
   return Array.from({ length: count }, (_, id) => ({ id, name: `item ${id}` }));
 }
@@ -86,6 +95,19 @@ export const patchFixtures = {
       document.port = 9090;
       document.enabled = false;
       document.server.host = '127.0.0.1';
+    },
+  }],
+  'scalar-source-edit': [{
+    name: 'large-flat-document-first-scalar',
+    source: largeFlatScalarSource,
+    expectedOutput: largeFlatScalarSource.replace(
+      'setting_0000 = 0\n',
+      'setting_0000 = 999999\n'
+    ),
+    iterations: { full: 1 },
+    implementations: ['full'],
+    update(document) {
+      document.setting_0000 = 999999;
     },
   }],
   'aot-unrelated-scalar-edit': [

@@ -69,8 +69,12 @@ for (const [scenario, fixtures] of Object.entries(patchFixtures)) {
       : implementations;
     for (const { name, patch } of fixtureImplementations) {
       // Check the output once, outside the measured function.
-      if (!isEquivalentTomlValue(full.parse(patch(fixture.source, updated)), updated)) {
+      const actual = patch(fixture.source, updated);
+      if (!isEquivalentTomlValue(full.parse(actual), updated)) {
         throw new Error(`patch (${name}) gave the wrong result for ${scenario} ${fixture.name}`);
+      }
+      if (fixture.expectedOutput !== undefined && actual !== fixture.expectedOutput) {
+        throw new Error(`patch (${name}) changed unrelated source in ${scenario} ${fixture.name}`);
       }
       bench.add(`patch ${name}: ${scenario} ${fixture.name}`, () => {
         patch(fixture.source, updated);
