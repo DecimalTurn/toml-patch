@@ -1,7 +1,10 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import type { MutationPlan } from '../src/__tests__/fuzz-patch';
-import { runProfile, type FuzzProfile } from '../src/__tests__/fuzz-profiles';
+import {
+  runComposableProfile,
+  type ComposableFuzzProfile
+} from '../src/__tests__/fuzz-profiles';
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -72,12 +75,12 @@ export function scaffoldImports(output: string): string[] {
 
 function main(): void {
   const seed = Number(arg('--seed'));
-  const profile = arg('--profile') as FuzzProfile | undefined;
+  const profile = arg('--profile') as ComposableFuzzProfile | undefined;
   // Without --mutations, the seed replays with the profile's own mutation count.
   const mutationsArg = arg('--mutations');
   const mutationCount = mutationsArg === undefined ? undefined : Number(mutationsArg);
   const output = arg('--out');
-  const supportedProfiles: FuzzProfile[] = ['aot', 'aot-format', 'aot-general'];
+  const supportedProfiles: ComposableFuzzProfile[] = ['aot', 'aot-format', 'aot-general'];
 
   if (!Number.isInteger(seed) || !profile || !supportedProfiles.includes(profile) || !output) {
     throw new Error(
@@ -85,7 +88,7 @@ function main(): void {
     );
   }
 
-  const fuzzResult = runProfile(seed, profile, mutationCount);
+  const fuzzResult = runComposableProfile(seed, profile, mutationCount);
   if (fuzzResult.status === 'ok' || !fuzzResult.originalToml || !fuzzResult.mutationPlans) {
     throw new Error(`Seed ${seed} is not a replayable ${profile} failure: ${fuzzResult.status}`);
   }

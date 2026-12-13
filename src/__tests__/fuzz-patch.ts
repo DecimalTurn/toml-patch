@@ -492,6 +492,7 @@ export interface FuzzContext {
   generated: GeneratedSource;
 }
 
+/** The initial TOML fixture produced for one fuzz case. */
 export interface GeneratedSource {
   source: string;
   description?: string;
@@ -527,14 +528,18 @@ export type MutationStrategy = (input: {
   context: FuzzContext;
 }) => MutationRun;
 
+/** Configuration for one shared-harness fuzz case, not a numbered suite runner. */
 export interface FuzzConfig {
+  /** Generates the initial TOML fixture. */
   generateSource?: (context: Pick<FuzzContext, 'seed' | 'mutationCount'>) => GeneratedSource;
   sourceTransforms?: SourceTransform[];
   generateFormat?: FormatGenerator;
   mutate?: MutationStrategy;
   compare?: FuzzComparator;
   mutationCount?: number;
+  /** Numbered suite variant identifier, such as "5". */
   variant?: string;
+  /** Composable profile name, such as "aot-format". */
   profile?: string;
 }
 

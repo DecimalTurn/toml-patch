@@ -1,0 +1,160 @@
+name: Fuzz suite variants
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: Numbered fuzz suite variant to run
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - fuzz1
+          - fuzz2
+          - fuzz3
+          - fuzz4
+          - fuzz5
+          - fuzz6
+          - fuzz7
+          - fuzz8
+          - fuzz9
+          - fuzz10
+      seed_count:
+        description: Number of seeds to run for each selected suite variant
+        required: true
+        type: number
+        default: 1000
+  schedule:
+    - cron: '37 5 * * *'
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: fuzz-seed-progress
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ inputs.variant || 'all' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: latest
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Run suite variants and persist seed progress
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VARIANT: ${{ inputs.variant }}
+          INPUT_SEED_COUNT: ${{ inputs.seed_count }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            selected_variant=all
+            seed_count=25
+          else
+            selected_variant="${INPUT_VARIANT:-all}"
+            seed_count="${INPUT_SEED_COUNT:-1000}"
+          fi
+
+          case "$selected_variant" in
+            all)
+              variants=(fuzz1 fuzz2 fuzz3 fuzz4 fuzz5 fuzz6 fuzz7 fuzz8 fuzz9 fuzz10)
+              ;;
+            fuzz1|fuzz2|fuzz3|fuzz4|fuzz5|fuzz6|fuzz7|fuzz8|fuzz9|fuzz10)
+              variants=("$selected_variant")
+              ;;
+            *)
+              echo "Unsupported fuzz suite variant: $selected_variant" >&2
+              exit 1
+              ;;
+          esac
+
+          if ! seed_count="$(node -e 'const n = Number(process.argv[1]); if (!Number.isSafeInteger(n) || n < 1) process.exit(1); console.log(n)' "$seed_count")"; then
+            echo "Seed count must be a positive safe integer." >&2
+            exit 1
+          fi
+
+          api_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/variables"
+          variable_url="${api_url}/FUZZ_SEED_PROGRESS"
+          latest_sha="$(git rev-parse HEAD)"
+          response="$(curl --silent --show-error --write-out $'\n%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$variable_url")"
+          status="${response##*$'\n'}"
+          body="${response%$'\n'*}"
+          variable_exists=true
+
+          case "$status" in
+            200)
+              stored_state="$(jq -er '.value | fromjson | if type == "object" then . else error("state must be an object") end' <<< "$body")"
+              ;;
+            404)
+              stored_state='{}'
+              variable_exists=false
+              ;;
+            *)
+              echo "Could not read FUZZ_SEED_PROGRESS (HTTP $status): $body" >&2
+              exit 1
+              ;;
+          esac
+
+          if jq -e --arg sha "$latest_sha" '.latestBranchSha == $sha' <<< "$stored_state" >/dev/null; then
+            next_seeds="$(jq -ce '.nextSeeds // {} | if type == "object" then . else error("nextSeeds must be an object") end' <<< "$stored_state")"
+          else
+            next_seeds='{}'
+          fi
+
+          for suite_variant in "${variants[@]}"; do
+            start="$(jq -er --arg variant "$suite_variant" '(.[$variant] // 0) as $n | if ($n | type) == "number" and $n >= 0 and ($n | floor) == $n and $n <= 9007199254740991 then $n else error("invalid next seed") end' <<< "$next_seeds")"
+            range="$(node -e 'const start = Number(process.argv[1]); const count = Number(process.argv[2]); const next = start + count; if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(next)) process.exit(1); console.log(`${start} ${next - 1} ${next}`)' "$start" "$seed_count")"
+            read -r start end next_seed <<< "$range"
+
+            variant_number="${suite_variant#fuzz}"
+            echo "Running $suite_variant seeds $start through $end at latest@$latest_sha"
+            npx -y tsx "scripts/fuzz-run${variant_number}.ts" --seed "$start" --to "$end" --fast-fail
+
+            next_seeds="$(jq -cn --argjson seeds "$next_seeds" --arg variant "$suite_variant" --argjson next "$next_seed" '$seeds + {($variant): $next}')"
+            state_value="$(jq -cn --arg sha "$latest_sha" --argjson nextSeeds "$next_seeds" '{latestBranchSha: $sha, nextSeeds: $nextSeeds}')"
+            payload="$(jq -cn --arg name FUZZ_SEED_PROGRESS --arg value "$state_value" '{name: $name, value: $value}')"
+
+            if [[ "$variable_exists" == true ]]; then
+              method=PATCH
+              url="$variable_url"
+            else
+              method=POST
+              url="$api_url"
+            fi
+
+            curl --fail-with-body --silent --show-error \
+              -X "$method" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2026-03-10' \
+              -H 'Content-Type: application/json' \
+              -d "$payload" \
+              "$url"
+            variable_exists=true
+          done

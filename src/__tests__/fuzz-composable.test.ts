@@ -16,11 +16,15 @@ import { fuzzOne1 } from './fuzz-patch1';
 import { fuzzOne2 } from './fuzz-patch2';
 import { fuzzOne3 } from './fuzz-patch3';
 import { fuzzOne4 } from './fuzz-patch4';
-import { profileConfig, runProfile, type FuzzProfile } from './fuzz-profiles';
+import {
+  composableProfileConfig,
+  runComposableProfile,
+  type ComposableFuzzProfile
+} from './fuzz-profiles';
 import { SeededRandom } from './randomizer';
 import { mutationSource, scaffoldImports, valueSource } from '../../scripts/distill-profile';
 
-const profiles: FuzzProfile[] = ['aot', 'aot-format', 'aot-general', 'general-format'];
+const profiles: ComposableFuzzProfile[] = ['aot', 'aot-format', 'aot-general', 'general-format'];
 
 const legacySeedExpectations = {
   '1': {
@@ -216,7 +220,7 @@ describe('composable patch fuzz profiles', () => {
 
   test('the fuzz5 runner uses the default format policy of the aot profile', () => {
     const runner = fuzzOne5(17, 1);
-    const profile = runProfile(17, 'aot', 1);
+    const profile = runComposableProfile(17, 'aot', 1);
 
     expect(runner.formatDesc).toBe('default');
     expect(profile.formatDesc).toBe(runner.formatDesc);
@@ -325,7 +329,7 @@ describe('composable patch fuzz profiles', () => {
   });
 
   test.each(profiles)('%s keeps changes seed-specific across successful seeds', (profile) => {
-    const results = [1, 3, 4].map(seed => runProfile(seed, profile, 1));
+    const results = [1, 3, 4].map(seed => runComposableProfile(seed, profile, 1));
     const mutationSignatures = results.map(result => JSON.stringify(result.mutationPlans));
 
     expect(results.every(result => result.status === 'ok')).toBe(true);
@@ -335,18 +339,18 @@ describe('composable patch fuzz profiles', () => {
 
   test.each(['aot', 'aot-format', 'aot-general'] as const)('%s has fixed mutation-plan fingerprints', (profile) => {
     for (const [seedText, expected] of Object.entries(profileResultFingerprints[profile])) {
-      expect(fuzzResultFingerprint(runProfile(Number(seedText), profile, 1))).toBe(expected);
+      expect(fuzzResultFingerprint(runComposableProfile(Number(seedText), profile, 1))).toBe(expected);
     }
   });
 
   test('general-format matches latest variant 4 mutation-plan baselines', () => {
     for (const [seedText, expected] of Object.entries(latestVariant4OneMutationFingerprints)) {
-      expect(fuzzResultFingerprint(runProfile(Number(seedText), 'general-format', 1))).toBe(expected);
+      expect(fuzzResultFingerprint(runComposableProfile(Number(seedText), 'general-format', 1))).toBe(expected);
     }
   });
 
   test.each(profiles)('%s changes data and round-trips the changed TOML', (profile) => {
-    const config = profileConfig(profile, 1);
+    const config = composableProfileConfig(profile, 1);
     let before: unknown;
     let after: unknown;
     const result = runFuzz(1, {
@@ -365,8 +369,8 @@ describe('composable patch fuzz profiles', () => {
   });
 
   test.each(profiles)('%s is deterministic for a fixed seed', (profile) => {
-    const first = runProfile(17, profile, 1);
-    const second = runProfile(17, profile, 1);
+    const first = runComposableProfile(17, profile, 1);
+    const second = runComposableProfile(17, profile, 1);
 
     expect({
       status: first.status,

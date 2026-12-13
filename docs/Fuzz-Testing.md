@@ -30,6 +30,23 @@ with `scripts/fuzz-run1.ts --seed <N> --to <N>`. For variants 5 and 7, use
 `scripts/fuzz-run5.ts` or `scripts/fuzz-run7.ts` the same way. A fresh full sweep only matters
 when you change core logic and want a broad regression signal.
 
+## Terminology
+
+- **Fixture generator:** Creates the starting TOML document for a fuzz case,
+  such as `generateDefaultSource` or `generateAotSource`. It does not apply
+  mutations or verify the patched result.
+- **Suite variant:** One of the numbered suites `fuzz1` through `fuzz10`. A
+  variant combines fixture generation with its mutation, formatting and
+  comparison policies, and has a range runner such as `scripts/fuzz-run5.ts`.
+- **Composable profile:** A named `FuzzConfig` preset such as `aot-format`.
+  Profiles compose a fixture generator and other policies for the shared
+  `runFuzz` harness; they are distinct from the numbered suite variants.
+- **Fuzz case:** One execution of a suite variant or composable profile for a
+  particular seed.
+
+The word **fuzzer** can refer either to the fixture generator or to the whole
+fuzzing process, so this guide uses the more specific terms above.
+
 ## Fuzz suite variants
 
 The numbered suites are complementary layers, not strictly cumulative
@@ -208,12 +225,14 @@ for variant 4.
 ### Composable profiles
 
 The shared lifecycle is exposed by `runFuzz` in
-`src/__tests__/fuzz-patch.ts`. Profiles in `src/__tests__/fuzz-profiles.ts`
-combine generators transforms mutation strategies format generators and
-comparators without duplicating patch and round-trip handling. Each profile
-defines its mutation count (three for every profile below). `runProfile` takes
-an optional count, and the seed inspector and `distill-profile.ts` take
-`--mutations`, only to override it.
+`src/__tests__/fuzz-patch.ts`. `ComposableFuzzProfile` values in
+`src/__tests__/fuzz-profiles.ts` combine fixture generators, source transforms,
+mutation strategies, format generators and comparators without duplicating
+patch and round-trip handling. Each profile defines its mutation count (three
+for every profile below). `runComposableProfile` takes an optional count, and
+the seed inspector and `distill-profile.ts` take `--mutations` only to override
+it. The `variant` and `profile` fields in `FuzzConfig` and `PatchFuzzResult`
+identify these two different concepts.
 
 - `aot`: the structure-first generator with AOT removals only;
 - `aot-format`: AOT topology with randomized layout and full format options;
@@ -231,6 +250,30 @@ strategy's serialized paths and values:
 
 ```powershell
 npx -y tsx scripts/distill-profile.ts --seed <N> --profile aot --out src/__tests__/distilled-aot.test.ts
+```
+
+### GitHub Actions sweeps
+
+The **Fuzz suite variants** workflow checks out the `latest` branch and runs
+all ten numbered variants for 25 seeds each every day. Use **Run workflow** to
+select `fuzz1` through `fuzz10` or all variants and set the seed count per
+variant. The workflow dispatch input is named `variant` to distinguish it
+from the composable profiles. It starts at the next seed recorded for that
+variant on the current `latest` tip.
+
+Progress is stored in the repository Actions variable `FUZZ_SEED_PROGRESS`,
+which the workflow creates the first time a variant completes successfully.
+It stores the `latest` branch commit SHA and the next seed for each runner,
+so runs at the same tip continue where they left off. When a commit changes
+the `latest` tip, the runners restart at seed 0. Failed runners do not
+advance their saved seed and will retry that range on the next run. The
+workflow serializes runs to prevent concurrent updates and does not commit
+progress to the repository.
+
+Composable profiles can also be run locally over a seed range:
+
+```powershell
+npx -y tsx scripts/fuzz-run-profile.ts --profile aot-format --seed 0 --to 249
 ```
 
 ### Seed-generation compatibility tests
