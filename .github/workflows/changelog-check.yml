@@ -23,11 +23,6 @@ jobs:
         with:
           node-version: 22.x
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-
       - name: Ensure CHANGELOG.md updated
         shell: bash
         run: |
@@ -48,4 +43,7 @@ jobs:
           fi
 
       - name: Validate Unreleased version labels
-        run: pnpm run check:changelog
+        run: node scripts/check-unreleased-changelog.mjs
+
+      - name: Test changelog label validation
+        run: node --test scripts/check-unreleased-changelog.test.mjs
