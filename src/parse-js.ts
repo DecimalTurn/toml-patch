@@ -32,6 +32,10 @@ export default function parseJS(
   depth = 0,
   parentIsMultiline = false
 ): Document {
+  const originalReferences = new WeakSet<object>();
+  const originalRoot = isTrackableReference(value) ? value : undefined;
+  if (originalRoot) originalReferences.add(originalRoot);
+
   value = toJSON(value);
   if (value === null || typeof value !== 'object') {
     const type = value === null ? 'null' : typeof value;
@@ -45,11 +49,20 @@ export default function parseJS(
   const active = new WeakSet<object>();
   active.add(value);
   try {
-    for (const item of walkObject(value, format, depth, parentIsMultiline, [], active)) {
+    for (const item of walkObject(
+      value,
+      format,
+      depth,
+      parentIsMultiline,
+      [],
+      active,
+      originalReferences
+    )) {
       insert(document, document, item);
     }
   } finally {
     active.delete(value);
+    if (originalRoot) originalReferences.delete(originalRoot);
   }
   applyWrites(document);
 
@@ -89,20 +102,29 @@ function* walkObject(
   depth: number,
   parentIsMultiline: boolean,
   path: Array<string | number>,
-  active: WeakSet<object>
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>
 ): IterableIterator<KeyValue> {
   for (const key of Object.keys(object)) {
     const rawValue = object[key];
     if (rawValue === undefined) continue;
-    const value = toJSON(rawValue);
-    if (value === undefined) continue;
     path.push(key);
-    let childValue: Value;
+    let childValue: Value | undefined;
     try {
-      childValue = walkValue(value, format, depth, parentIsMultiline, path, active);
+      childValue = walkNormalizedValue(
+        rawValue,
+        format,
+        depth,
+        parentIsMultiline,
+        path,
+        active,
+        originalReferences,
+        true
+      );
     } finally {
       path.pop();
     }
+    if (childValue === undefined) continue;
     yield generateKeyValue(
       [key],
       childValue,
@@ -149,7 +171,8 @@ function walkValue(
   depth: number,
   parentIsMultiline: boolean,
   path: Array<string | number>,
-  active: WeakSet<object>
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>
 ): Value {
   const minimumDecimals = format.minimumDecimals ?? 0;
 
@@ -189,11 +212,56 @@ function walkValue(
     active.add(value);
     try {
       return Array.isArray(value)
-        ? walkInlineArray(value, format, depth, parentIsMultiline, path, active)
-        : walkInlineTable(value, format, depth, parentIsMultiline, path, active);
+        ? walkInlineArray(value, format, depth, parentIsMultiline, path, active, originalReferences)
+        : walkInlineTable(value, format, depth, parentIsMultiline, path, active, originalReferences);
     } finally {
       active.delete(value);
     }
+  }
+}
+
+function walkNormalizedValue(
+  rawValue: any,
+  format: TomlFormat,
+  depth: number,
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>,
+  omitUndefined: true
+): Value | undefined;
+function walkNormalizedValue(
+  rawValue: any,
+  format: TomlFormat,
+  depth: number,
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>,
+  omitUndefined?: false
+): Value;
+function walkNormalizedValue(
+  rawValue: any,
+  format: TomlFormat,
+  depth: number,
+  parentIsMultiline: boolean,
+  path: Array<string | number>,
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>,
+  omitUndefined = false
+): Value | undefined {
+  const original = isTrackableReference(rawValue) ? rawValue : undefined;
+  if (original && originalReferences.has(original)) {
+    throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
+  }
+  if (original) originalReferences.add(original);
+
+  try {
+    const value = toJSON(rawValue);
+    if (omitUndefined && value === undefined) return undefined;
+    return walkValue(value, format, depth, parentIsMultiline, path, active, originalReferences);
+  } finally {
+    if (original) originalReferences.delete(original);
   }
 }
 
@@ -217,7 +285,8 @@ function walkInlineArray(
   depth: number,
   parentIsMultiline: boolean,
   path: Array<string | number>,
-  active: WeakSet<object>
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>
 ): InlineArray {
   const inline_array = generateInlineArray();
   const multiline = !(value.length === 0 && depth > 0) &&
@@ -230,7 +299,15 @@ function walkInlineArray(
       path.push(index);
       let item: Value;
       try {
-        item = walkValue(toJSON(value[index]), format, depth + 1, multiline, path, active);
+        item = walkNormalizedValue(
+          value[index],
+          format,
+          depth + 1,
+          multiline,
+          path,
+          active,
+          originalReferences
+        );
       } finally {
         path.pop();
       }
@@ -249,7 +326,15 @@ function walkInlineArray(
     path.push(index);
     let item: Value;
     try {
-      item = walkValue(toJSON(value[index]), format, depth + 1, multiline, path, active);
+      item = walkNormalizedValue(
+        value[index],
+        format,
+        depth + 1,
+        multiline,
+        path,
+        active,
+        originalReferences
+      );
     } finally {
       path.pop();
     }
@@ -271,7 +356,8 @@ function walkInlineTable(
   depth: number,
   parentIsMultiline: boolean,
   path: Array<string | number>,
-  active: WeakSet<object>
+  active: WeakSet<object>,
+  originalReferences: WeakSet<object>
 ): InlineTable {
   const inline_table = generateInlineTable();
   const multiline = !(Object.keys(value).length === 0 && depth > 0) &&
@@ -280,7 +366,7 @@ function walkInlineTable(
   setRootIndentWidth(inline_table, format.indentWidth);
   markStringifyRoot(inline_table);
   if (!multiline) {
-    for (const item of walkObject(value, format, depth + 1, multiline, path, active)) {
+    for (const item of walkObject(value, format, depth + 1, multiline, path, active, originalReferences)) {
       appendCompactInlineItem(inline_table, generateInlineItem(item), format);
     }
     if (inline_table.items.length > 0 && format.trailingComma) {
@@ -290,7 +376,7 @@ function walkInlineTable(
     }
     return inline_table;
   }
-  for (const item of walkObject(value, format, depth + 1, multiline, path, active)) {
+  for (const item of walkObject(value, format, depth + 1, multiline, path, active, originalReferences)) {
     const inline_table_item = generateInlineItem(item);
 
     insert(inline_table, inline_table, inline_table_item);
@@ -300,6 +386,15 @@ function walkInlineTable(
   applyWrites(inline_table);
 
   return inline_table;
+}
+
+function isTrackableReference(value: any): value is object {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    !isDate(value) &&
+    !isTemporal(value)
+  );
 }
 
 /**

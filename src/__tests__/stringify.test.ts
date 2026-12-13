@@ -928,6 +928,34 @@ describe('stringify error paths', () => {
     );
   });
 
+  test('reports cycles hidden by fresh toJSON results at the cycle path', () => {
+    class SelfReferencing {
+      next: SelfReferencing = this;
+
+      toJSON() {
+        return { next: this.next };
+      }
+    }
+
+    expect(() => stringify({ item: new SelfReferencing() })).toThrow(
+      'Cannot stringify a circular structure at item.next'
+    );
+  });
+
+  test('allows toJSON to remove a circular reference', () => {
+    class CycleRemoving {
+      self: CycleRemoving = this;
+
+      toJSON() {
+        return { value: 'safe' };
+      }
+    }
+
+    expect(stringify({ item: new CycleRemoving() })).toBe(
+      '[item]\nvalue = "safe"\n'
+    );
+  });
+
   test('allows shared references that are not circular', () => {
     const shared = { x: 1 };
     expect(stringify({ a: shared, b: shared })).toBe(
