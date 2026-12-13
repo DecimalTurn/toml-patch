@@ -309,14 +309,19 @@ describe('undefined handling', () => {
   });
 
   test('should still throw for null values in top-level object', () => {
-    expect(() => parseJS({ a: null })).toThrow('"null" values are not supported');
+    expect(() => parseJS({ a: null })).toThrow(TypeError);
+    expect(() => parseJS({ a: null })).toThrow('"null" values are not supported at a');
   });
 
   test('should still throw for undefined values inside an array', () => {
-    expect(() => parseJS({ a: [1, undefined, 3] })).toThrow('"undefined" values are not supported inside arrays');
+    expect(() => parseJS({ a: [1, undefined, 3] })).toThrow(TypeError);
+    expect(() => parseJS({ a: [1, undefined, 3] })).toThrow(
+      '"undefined" values are not supported inside arrays at a[1]'
+    );
   });
 
   test('should still throw for null values inside an array', () => {
-    expect(() => parseJS({ a: [1, null, 3] })).toThrow('"null" values are not supported');
+    expect(() => parseJS({ a: [1, null, 3] })).toThrow(TypeError);
+    expect(() => parseJS({ a: [1, null, 3] })).toThrow('"null" values are not supported at a[1]');
   });
 });

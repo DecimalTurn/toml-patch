@@ -55,7 +55,22 @@ try {
 const source = 'version = "1.0.0"\\n';
 const updated = { version: '1.0.1' };
 const result = patch(source, updated);
-if (result !== 'version = "1.0.1"\\n') throw new Error('lite patch failed');`,
+if (result !== 'version = "1.0.1"\\n') throw new Error('lite patch failed');
+
+let parseErrorMessage;
+try {
+  patch('a = "foo\\rbar"\\n', { a: 'value' });
+} catch (error) {
+  if (!(error instanceof Error)) throw error;
+  parseErrorMessage = error.message;
+}
+if (
+  typeof parseErrorMessage !== 'string' ||
+  !parseErrorMessage.includes('Raw CR in basic string is not allowed') ||
+  parseErrorMessage.includes('\\n')
+) {
+  throw new Error('Unexpected lite parse error: ' + parseErrorMessage);
+}`,
     ],
     { cwd: consumerDir, stdio: 'inherit' },
   );

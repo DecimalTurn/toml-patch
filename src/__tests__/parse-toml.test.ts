@@ -155,6 +155,87 @@ test('regression for fuzz seed 40593: date-only value followed by a quoted key',
 });
 
 describe('ParseError messages', () => {
+  test('includes expected and found digit counts in invalid times', () => {
+    expect(() => Array.from(parseTOML('a = 1:02:03'))).toThrow(
+      'Invalid time "1:02:03": hour must be exactly 2 digits, found 1'
+    );
+  });
+
+  test('includes expected and found lines for multiline table headers', () => {
+    expect(() => Array.from(parseTOML('[table\nname]'))).toThrow(
+      "Table header must not contain newlines. Expected closing ']' on line 1, found on line 2"
+    );
+  });
+
+  test('includes expected and found lines for multiline table headers with CRLF', () => {
+    expect(() => Array.from(parseTOML('[table\r\nname]'))).toThrow(
+      "Table header must not contain newlines. Expected closing ']' on line 1, found on line 2"
+    );
+  });
+
+  test('rejects a lone CR in a table header', () => {
+    expect(() => Array.from(parseTOML('[table\rname]'))).toThrow(
+      'Error parsing TOML (1, 7):\n[table\n      ^\nTOML does not allow a lone carriage return (CR) outside a string. Use LF or CRLF for a structural newline; to encode CR in a string, use the escape sequence \\r in a basic string.'
+    );
+  });
+
+  test.each([
+    {
+      context: 'single-line basic string',
+      input: 'a = "foo\rbar"',
+      message: 'TOML does not allow a raw carriage return (CR) in a single-line basic string. Use the escape sequence \\r to encode CR.'
+    },
+    {
+      context: 'single-line literal string',
+      input: "a = 'foo\rbar'",
+      message: 'TOML does not allow a raw carriage return (CR) in a single-line literal string. Literal strings do not support escapes; use a basic string with the escape sequence \\r to encode CR.'
+    },
+    {
+      context: 'multiline basic string',
+      input: 'a = """foo\rbar"""',
+      message: 'TOML does not allow a lone carriage return (CR) in a multiline basic string. Use LF or CRLF for a newline, or the escape sequence \\r to include CR as content.'
+    },
+    {
+      context: 'multiline literal string',
+      input: "a = '''foo\rbar'''",
+      message: 'TOML does not allow a lone carriage return (CR) in a multiline literal string. Use LF or CRLF for a newline; literal strings do not support escape sequences.'
+    }
+  ])('reports a raw CR in a $context', ({ input, message }) => {
+    expect(() => Array.from(parseTOML(input))).toThrow(message);
+  });
+
+  test('accepts U+2028 and U+2029 inside quoted table keys', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      expect(() => Array.from(parseTOML(`["table${separator}name"]`))).not.toThrow();
+    }
+  });
+
+  test('preserves raw U+2028 and U+2029 in basic string values', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      const value = `before${separator}after`;
+      expect(Array.from(parseTOML(`value = "${value}"`))[0]).toMatchObject({
+        value: expect.objectContaining({ value })
+      });
+    }
+  });
+
+  test('preserves raw U+2028 and U+2029 in multiline basic string values', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      const value = `before${separator}after`;
+      expect(Array.from(parseTOML(`value = """${value}"""`))[0]).toMatchObject({
+        value: expect.objectContaining({ value })
+      });
+    }
+  });
+
+  test('explains why U+2028 and U+2029 are invalid in bare table keys', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      expect(() => Array.from(parseTOML(`[table${separator}name]`))).toThrow(
+        'This character is not allowed in a bare key. Bare keys may only contain ASCII letters, ASCII digits, underscores and dashes (A-Za-z0-9_-).'
+      );
+    }
+  });
+
   test('should show correct error for leading zeros in integers', () => {
     expect(() => {
       Array.from(parseTOML('a = 01'));

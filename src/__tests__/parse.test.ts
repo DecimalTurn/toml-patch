@@ -1,4 +1,5 @@
 import { parse } from '../';
+import ParseError from '../parse-error';
 import dedent from 'dedent';
 
 test('it should parse example from readme', () => {
@@ -299,4 +300,93 @@ test('a multiline literal string holds double quotes at any count', () => {
 
 test('rejects the invalid float 1.e06 (fraction must start with a digit)', () => {
   expect(() => parse('x = 1.e06\n')).toThrow(/fraction must start with digit/);
+});
+
+describe('quoted strings end at their closing quote', () => {
+  test.each([
+    'a = "x"-\n',
+    "v = 'C'T\n",
+    "h = { v = 'C'T, w = 1 }\n",
+    'a = ["x"y]\n',
+    '"k"x = 1\n'
+  ])('rejects trailing characters: %j', source => {
+    expect(() => parse(source)).toThrow(ParseError);
+  });
+
+  test('preserves escaped quotes and empty strings', () => {
+    expect(parse('a = "quote: \\"x\\""\nb = \'\'\nc = ""\n')).toEqual({
+      a: 'quote: "x"',
+      b: '',
+      c: ''
+    });
+  });
+});
+
+describe('numeric and date-time components cannot be split by whitespace', () => {
+  test.each([
+    'a = 1. 5\n',
+    'a = 1 .5\n',
+    'a = 1.\n5\n',
+    'a = 1\n.5\n',
+    'a = [1.\n5]\n',
+    'a = 07:32:00 .5\n',
+    'a = 1979-05-27T07:32:00\n.5\n'
+  ])('rejects a split value: %j', source => {
+    expect(() => parse(source)).toThrow(ParseError);
+  });
+});
+
+describe('date and time separators', () => {
+  test.each([
+    'a = 2083-08-17\t08:55:03\n',
+    'a = 2083-08-17  08:55:03\n',
+    'a = [2083-08-17\t08:55:03]\n'
+  ])('rejects invalid separators: %j', source => {
+    expect(() => parse(source)).toThrow(ParseError);
+  });
+
+  test('joins a date and time across one space', () => {
+    expect(parse('a = 2083-08-17 08:55:03Z\n').a.getTime()).toBe(
+      Date.UTC(2083, 7, 17, 8, 55, 3)
+    );
+  });
+});
+
+describe('fractional seconds require a seconds component', () => {
+  test.each([
+    'a = 09:36.33\n',
+    'a = 2020-01-01T09:36.33\n',
+    'a = 2020-01-01T09:36.33Z\n',
+    'a = 2020-01-01 09:36.5+01:00\n'
+  ])('rejects %j', source => {
+    expect(() => parse(source)).toThrow(ParseError);
+  });
+
+  test('accepts a time without seconds and seconds with a fraction', () => {
+    const { a, b } = parse('a = 09:36\nb = 09:36:00.5\n');
+    expect([Number.isNaN(a.getTime()), Number.isNaN(b.getTime())]).toEqual([false, false]);
+  });
+});
+
+describe('dotted keys stay on one line and require a segment after each dot', () => {
+  test.each([
+    'a.\nb = 1\n',
+    'a\n.b = 1\n',
+    'a.',
+    'nan.',
+    '[a.\nb]\n',
+    '[a\n.b]\n',
+    '[[a.\nb]]\n',
+    '[a.',
+    'x = { a.\nb = 1 }\n'
+  ])('rejects %j', source => {
+    expect(() => parse(source)).toThrow(ParseError);
+  });
+
+  test('allows horizontal whitespace around dotted-key separators', () => {
+    expect(parse('a . b = 1\n[ c . d ]\ne = 2\n')).toEqual({
+      a: { b: 1 },
+      c: { d: { e: 2 } }
+    });
+  });
 });

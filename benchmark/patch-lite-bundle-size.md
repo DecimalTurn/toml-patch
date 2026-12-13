@@ -15,8 +15,8 @@ The script writes this file (`benchmark/patch-lite-bundle-size.md`) directly.
 
 | Metric | toml-patch | patch-lite | Difference |
 |--------|------------|------------|------------|
-| Minified | ~164.9 kB | ~45.2 kB | -119.7 kB |
-| Min + Gzipped | ~50.6 kB | ~13.9 kB | -36.7 kB |
+| Minified | ~185.2 kB | ~46.6 kB | -138.5 kB |
+| Min + Gzipped | ~56.7 kB | ~14.2 kB | -42.5 kB |
 | Dependencies | 0 | 0 | - |
 
-patch-lite difference is **-119.7 kB minified** / **-36.7 kB gzipped** versus toml-patch.
+patch-lite difference is **-138.5 kB minified** / **-42.5 kB gzipped** versus toml-patch.
