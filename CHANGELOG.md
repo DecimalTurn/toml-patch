@@ -11,13 +11,13 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ### Changed
 
-- Stringify: improve performance for large TOML documents. ([#341])
+- Stringify (full): improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
 - Parsing (lite): use shorter parser errors to help stay within the bundle size budget. ([#350])
 
 ### Fixed
 
-- Patching: renaming a table via remove-and-add now carries its dotted-key values and descendant sections to the new key, including within array-of-table entries; trailing comments remain attached. ([#349])
+- Patching (full): renaming a table via remove-and-add now carries its dotted-key values and descendant sections to the new key, including within array-of-table entries; trailing comments remain attached. ([#349])
 - Parsing (full+lite): reject malformed strings, whitespace-split numeric and date-time values, invalid fractional times and multiline dotted keys. ([#350])
 - Parsing (full): provide detailed, source-contextual diagnostics for malformed input, including bare-key and standalone-CR syntax guidance. ([#350])
 - Stringify (full): report unsupported values and circular references with their TOML paths, including cycles retained through `toJSON()` while allowing serializers to remove them. ([#350])
