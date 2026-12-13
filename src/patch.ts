@@ -446,8 +446,9 @@ function createScalarSourceEdits(
 }
 
 function sourceLineEndingsMatchFormat(source: string, format: TomlFormat): boolean {
+  const hasCrlf = source.includes('\r\n');
   const withoutCrlf = source.replace(/\r\n/gu, '');
-  if (withoutCrlf.includes('\r') || withoutCrlf.includes('\n')) return false;
+  if (withoutCrlf.includes('\r') || (hasCrlf && withoutCrlf.includes('\n'))) return false;
 
   if (source.includes('\n')) {
     const sourceNewLine = source.includes('\r\n') ? '\r\n' : '\n';
