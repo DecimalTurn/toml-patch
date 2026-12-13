@@ -255,7 +255,8 @@ npx -y tsx scripts/distill-profile.ts --seed <N> --profile aot --out src/__tests
 ### GitHub Actions sweeps
 
 The **Fuzz suite variants** workflow checks out the `latest` branch and runs
-all ten numbered variants for 25 seeds each every day. Use **Run workflow** to
+all ten numbered variants for 100 seeds each every day, covering 1,000
+variant-seed runs daily. Use **Run workflow** to
 select `fuzz1` through `fuzz10` or all variants and set the seed count per
 variant. The workflow dispatch input is named `variant` to distinguish it
 from the composable profiles. It starts at the next seed recorded for that

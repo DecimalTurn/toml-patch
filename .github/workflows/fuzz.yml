@@ -71,7 +71,7 @@ jobs:
 
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
             selected_variant=all
-            seed_count=25
+            seed_count=100
           else
             selected_variant="${INPUT_VARIANT:-all}"
             seed_count="${INPUT_SEED_COUNT:-1000}"
