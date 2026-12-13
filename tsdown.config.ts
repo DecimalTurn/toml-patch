@@ -28,10 +28,12 @@ export default defineConfig([
     // Main entry point: the full library.
     entry: { 'toml-patch': 'src/index.ts' },
     ...mainBuild,
+    define: { __TOML_PATCH_LITE__: 'false' },
   },
   {
     entry: { 'patch-lite': 'src/patch-lite-entry.ts' },
     ...mainBuild,
+    define: { __TOML_PATCH_LITE__: 'true' },
   },
   {
     // Development build: readable ESM with source maps for debugging.

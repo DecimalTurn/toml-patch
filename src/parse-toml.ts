@@ -35,6 +35,9 @@ import {
   OffsetDateTime
 } from './date-format';
 
+const IS_LITE_BUILD =
+  typeof __TOML_PATCH_LITE__ !== 'undefined' && __TOML_PATCH_LITE__;
+
 // Create a shorter alias for convenience
 const dateFormatHelper = DateFormatHelper;
 
@@ -75,7 +78,9 @@ function validateBareKeyChars(
       throw new ParseError(
         input,
         { line: startLoc.line, column: startLoc.column + i },
-        'This character is not allowed in a bare key. Bare keys may only contain ASCII letters, ASCII digits, underscores and dashes (A-Za-z0-9_-).'
+        IS_LITE_BUILD
+          ? 'Invalid bare key character'
+          : 'This character is not allowed in a bare key. Bare keys may only contain ASCII letters, ASCII digits, underscores and dashes (A-Za-z0-9_-).'
       );
     }
   }
@@ -154,13 +159,31 @@ function validateTimeDigits(
   raw: string, input: string, loc: any
 ): void {
   if (hour.length !== 2) {
-    throw new ParseError(input, loc, `Invalid time "${raw}": hour must be exactly 2 digits, found ${hour.length}`);
+    throw new ParseError(
+      input,
+      loc,
+      IS_LITE_BUILD
+        ? `"${raw}": hour must be 2 digits`
+        : `Invalid time "${raw}": hour must be exactly 2 digits, found ${hour.length}`
+    );
   }
   if (minute.length !== 2) {
-    throw new ParseError(input, loc, `Invalid time "${raw}": minute must be exactly 2 digits, found ${minute.length}`);
+    throw new ParseError(
+      input,
+      loc,
+      IS_LITE_BUILD
+        ? `"${raw}": minute must be 2 digits`
+        : `Invalid time "${raw}": minute must be exactly 2 digits, found ${minute.length}`
+    );
   }
   if (second && second.length !== 2) {
-    throw new ParseError(input, loc, `Invalid time "${raw}": second must be exactly 2 digits, found ${second.length}`);
+    throw new ParseError(
+      input,
+      loc,
+      IS_LITE_BUILD
+        ? `"${raw}": second must be 2 digits`
+        : `Invalid time "${raw}": second must be exactly 2 digits, found ${second.length}`
+    );
   }
 }
 
@@ -364,7 +387,11 @@ function requireSameLineKeyPart(cursor: Cursor<Token>, dot: Token, line: number,
     throw new ParseError(
       input,
       cursor.done ? dot.loc.end : cursor.value!.loc.start,
-      cursor.done ? `Expected a key after "."` : `A dotted key must be on one line`
+      cursor.done
+        ? `Expected a key after "."`
+        : IS_LITE_BUILD
+          ? 'Invalid dotted key'
+          : `A dotted key must be on one line`
     );
   }
 }
@@ -518,8 +545,12 @@ function table(cursor: Cursor<Token>, input: string): Table | TableArray {
         input,
         cursor.value!.loc.start,
         is_table
-          ? `Table header must not contain newlines. Expected closing ']' on line ${headerStartLine}, found on line ${foundLine}`
-          : `Unclosed array of tables header: expected closing ']]' on line ${headerStartLine}, found newline`
+          ? IS_LITE_BUILD
+            ? 'Table header must be single-line'
+            : `Table header must not contain newlines. Expected closing ']' on line ${headerStartLine}, found on line ${foundLine}`
+          : IS_LITE_BUILD
+            ? 'Array of Tables header must be single-line'
+            : `Unclosed array of tables header: expected closing ']]' on line ${headerStartLine}, found newline`
       );
     }
   }
@@ -837,7 +868,9 @@ function validateDateTimeFormat(raw: string, input: string, loc: any): void {
     throw new ParseError(
       input,
       loc,
-      `Invalid date "${raw}": year must be exactly 4 digits, found ${yearMatch[1].length}`
+      IS_LITE_BUILD
+        ? `"${raw}": year must be 4 digits`
+        : `Invalid date "${raw}": year must be exactly 4 digits, found ${yearMatch[1].length}`
     );
   }
 
@@ -851,14 +884,18 @@ function validateDateTimeFormat(raw: string, input: string, loc: any): void {
       throw new ParseError(
         input,
         loc,
-        `Invalid date "${raw}": month must be exactly 2 digits, found ${month.length}`
+        IS_LITE_BUILD
+          ? `"${raw}": month must be 2 digits`
+          : `Invalid date "${raw}": month must be exactly 2 digits, found ${month.length}`
       );
     }
     if (day.length !== 2) {
       throw new ParseError(
         input,
         loc,
-        `Invalid date "${raw}": day must be exactly 2 digits, found ${day.length}`
+        IS_LITE_BUILD
+          ? `"${raw}": day must be 2 digits`
+          : `Invalid date "${raw}": day must be exactly 2 digits, found ${day.length}`
       );
     }
   }
@@ -996,7 +1033,9 @@ function float(cursor: Cursor<Token>, input: string): Float {
         throw new ParseError(
           input,
           loc.start,
-          `Invalid float: decimal point must be preceded by at least one digit`
+          IS_LITE_BUILD
+            ? 'Float: digit required before dot'
+            : 'Invalid float: decimal point must be preceded by at least one digit'
         );
       }
       
@@ -1380,7 +1419,9 @@ function walkValue(cursor: Cursor<Token>, input: string): Array<Value | Comment>
     throw new ParseError(
       input,
       cursor.value!.loc.start,
-      `Invalid number: cannot start with a dot. Numbers must start with a digit`
+      IS_LITE_BUILD
+        ? 'Number cannot start with a dot'
+        : 'Invalid number: cannot start with a dot. Numbers must start with a digit'
     );
   } else {
     throw new ParseError(

@@ -5,18 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Version labels identify the affected distribution: (full) is the standard package, (lite) is the lite package and (full+lite) affects both.
+
 ## [Unreleased]
 
 ### Changed
 
 - Stringify: improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
+- Parsing (lite): use shorter parser errors to help stay within the bundle size budget. ([#350])
 
 ### Fixed
 
 - Patching: renaming a table via remove-and-add now carries its dotted-key values and descendant sections to the new key, including within array-of-table entries; trailing comments remain attached. ([#349])
-- Parsing: restore contextual diagnostics and reject malformed strings, whitespace-split numeric and date-time values, invalid fractional times, and multiline dotted keys. Bare-key and standalone-CR errors explain the valid syntax. ([#350])
-- Stringify: report unsupported values and circular references with their TOML paths, including cycles retained through `toJSON()` while allowing serializers to remove them. ([#350])
+- Parsing (full+lite): reject malformed strings, whitespace-split numeric and date-time values, invalid fractional times and multiline dotted keys. ([#350])
+- Parsing (full): provide detailed, source-contextual diagnostics for malformed input, including bare-key and standalone-CR syntax guidance. ([#350])
+- Stringify (full): report unsupported values and circular references with their TOML paths, including cycles retained through `toJSON()` while allowing serializers to remove them. ([#350])
 
 ## [3.3.5] - 2026-11-30
 
