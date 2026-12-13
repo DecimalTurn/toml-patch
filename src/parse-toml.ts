@@ -75,7 +75,7 @@ function validateBareKeyChars(
       throw new ParseError(
         input,
         { line: startLoc.line, column: startLoc.column + i },
-        `Invalid bare key char '${raw[i]}'`
+        'This character is not allowed in a bare key. Bare keys may only contain ASCII letters, ASCII digits, underscores and dashes (A-Za-z0-9_-).'
       );
     }
   }

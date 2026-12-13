@@ -32,6 +32,8 @@ const CH_TAB = 0x09;
 const CH_LF = 0x0a;
 const CH_CR = 0x0d;
 const CH_SPACE = 0x20;
+const STRUCTURAL_CR_MESSAGE =
+  'TOML does not allow a lone carriage return (CR) outside a string. Use LF or CRLF for a structural newline; to encode CR in a string, use the escape sequence \\r in a basic string.';
 const CH_HASH = 0x23;
 const CH_COMMA = 0x2c;
 const CH_DOT = 0x2e;
@@ -96,7 +98,7 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
         throw new ParseError(
           input,
           findPosition(lines, pos),
-          'Standalone CR; must be CRLF or LF'
+          STRUCTURAL_CR_MESSAGE
         );
       }
     }
@@ -218,10 +220,13 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
 
       if (cc === CH_CR) {
         if (pos + 1 >= len || input.charCodeAt(pos + 1) !== CH_LF) {
+          const message = multiline_char === DOUBLE_QUOTE
+            ? 'TOML does not allow a lone carriage return (CR) in a multiline basic string. Use LF or CRLF for a newline, or the escape sequence \\r to include CR as content.'
+            : 'TOML does not allow a lone carriage return (CR) in a multiline literal string. Use LF or CRLF for a newline; literal strings do not support escape sequences.';
           throw new ParseError(
             input,
             findPosition(lines, pos),
-            'Standalone CR in multiline string; must be CRLF or LF'
+            message
           );
         }
       }
@@ -386,9 +391,13 @@ export function* tokenize(input: string, newlineState?: NewlineScanState): Itera
             charName = 'DEL';
           }
 
-          const message = charName
-            ? `${charName} (${hexCode}) not allowed in ${stringType}`
-            : `Control char ${hexCode} not allowed in ${stringType}`;
+          const message = cc === CH_CR
+            ? double_quoted
+              ? 'TOML does not allow a raw carriage return (CR) in a single-line basic string. Use the escape sequence \\r to encode CR.'
+              : 'TOML does not allow a raw carriage return (CR) in a single-line literal string. Literal strings do not support escapes; use a basic string with the escape sequence \\r to encode CR.'
+            : charName
+              ? `${charName} (${hexCode}) not allowed in ${stringType}`
+              : `Control char ${hexCode} not allowed in ${stringType}`;
 
           throw new ParseError(
             input,
