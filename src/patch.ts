@@ -46,7 +46,7 @@ import { applyKeyOrderMoves } from './update-order';
 import { generateInlineItem, generateTable, generateTableArray, generateString, generateKey, generateKeyValue, generateComment } from './generate';
 import { IS_BARE_KEY, createNewlineScanState } from './tokenizer';
 import { escapeStringContent } from './escape-preference';
-import { resolveTomlFormat } from './toml-format';
+import { countTrailingNewlines, resolveTomlFormat } from './toml-format';
 import { arrayHadTrailingCommas, tableHadTrailingCommas, postInlineItemRemovalAdjustment, calculateTableDepth, normalizeGeneratedInlineContainerRows, normalizeInlineContainerRows } from './formatter';
 import { DateFormatHelper, padFractionalSeconds } from './date-format';
 import {
@@ -455,9 +455,7 @@ function sourceLineEndingsMatchFormat(source: string, format: TomlFormat): boole
     if (sourceNewLine !== format.newLine) return false;
   }
 
-  const trailingNewLines = source.match(/(?:\r\n|\n)*$/u)?.[0] ?? '';
-  const trailingNewLineCount = trailingNewLines.match(/\r\n|\n/gu)?.length ?? 0;
-  return trailingNewLineCount === format.trailingNewline;
+  return countTrailingNewlines(source) === format.trailingNewline;
 }
 
 function scalarValueText(value: Value): string | undefined {
