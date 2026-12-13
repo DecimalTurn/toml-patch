@@ -112,8 +112,8 @@ export const patchFixtures = {
   }],
   'large-document-structural-edit': [{
     name: 'large-flat-document-add-scalar',
-    source: largeFlatScalarSource,
-    expectedOutput: `${largeFlatScalarSource}added_setting = 999999\n`,
+    source: largeFlatPrimitiveSource,
+    expectedOutput: `${largeFlatPrimitiveSource}added_setting = 999999\n`,
     iterations: { full: 1 },
     implementations: ['full'],
     update(document) {
