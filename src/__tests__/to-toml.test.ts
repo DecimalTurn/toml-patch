@@ -1,4 +1,4 @@
-import toTOML, { toTOMLSequential } from '../to-toml';
+import toTOML, { createCopiedRanges, toTOMLSequential } from '../to-toml';
 import parseTOML from '../parse-toml';
 import parseJS from '../parse-js';
 import { example, kitchen_sink, hard_example, hard_example_unicode } from '../__fixtures__';
@@ -57,4 +57,64 @@ test('sequential emitter matches coordinate emitter for generated CSTs', () => {
     const cst = parseJS(value, fmt);
     expect(toTOMLSequential(cst.items, fmt)).toBe(toTOML(cst.items, fmt));
   }
+});
+
+test('copied range coverage is isolated by source', () => {
+  const copiedRanges = createCopiedRanges();
+  const previousRanges: Array<[string, number, number]> = [];
+  const add = (source: string, start: number, end: number) => {
+    copiedRanges.add(source, start, end);
+    previousRanges.push([source, start, end]);
+  };
+  const previousCoverage = (source: string, start: number, end: number) =>
+    previousRanges.some(([rangeSource, rangeStart, rangeEnd]) =>
+      rangeSource === source && rangeStart <= start && rangeEnd >= end
+    );
+
+  add('first-source', 0, 100);
+  add('second-source', 10, 20);
+
+  for (const [source, start, end] of [
+    ['first-source', 5, 15],
+    ['second-source', 5, 15],
+    ['second-source', 12, 18],
+    ['unknown-source', 12, 18]
+  ] as const) {
+    expect(copiedRanges.covers(source, start, end)).toBe(previousCoverage(source, start, end));
+  }
+});
+
+test('copied range coverage falls back after ranges become unordered', () => {
+  const copiedRanges = createCopiedRanges();
+  const previousRanges: Array<[string, number, number]> = [];
+  const add = (source: string, start: number, end: number) => {
+    copiedRanges.add(source, start, end);
+    previousRanges.push([source, start, end]);
+  };
+  const queries = [
+    ['source', 0, 1],
+    ['source', 5, 15],
+    ['source', 10, 20],
+    ['source', 25, 35],
+    ['source', 30, 40],
+    ['other-source', 0, 1]
+  ] as const;
+  const expectPreviousCoverage = () => {
+    for (const [source, start, end] of queries) {
+      const expected = previousRanges.some(([rangeSource, rangeStart, rangeEnd]) =>
+        rangeSource === source && rangeStart <= start && rangeEnd >= end
+      );
+      expect(copiedRanges.covers(source, start, end)).toBe(expected);
+    }
+  };
+
+  add('source', 10, 20);
+  add('source', 30, 40);
+  expectPreviousCoverage();
+
+  add('source', 5, 15);
+  expectPreviousCoverage();
+
+  add('source', 0, 1);
+  expectPreviousCoverage();
 });

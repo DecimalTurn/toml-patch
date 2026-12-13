@@ -13,6 +13,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 - Stringify (full): improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
+- Patching (full): improve performance when editing large TOML documents. ([#355])
 - Patching (full): skip diffing unchanged infinities and same-sign NaNs while still applying sign changes. ([#350])
 - Parsing (lite): use shorter parser errors to help stay within the bundle size budget. ([#350])
 
@@ -589,6 +590,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#349]: https://github.com/DecimalTurn/toml-patch/pull/349
 [#350]: https://github.com/DecimalTurn/toml-patch/issues/350
 [#351]: https://github.com/DecimalTurn/toml-patch/pull/351
+[#355]: https://github.com/DecimalTurn/toml-patch/pull/355
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
 [27a02a7]: https://github.com/DecimalTurn/toml-patch/commit/27a02a746533d82026fe6f1fb6771f8e1ba5ac27

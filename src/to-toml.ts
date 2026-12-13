@@ -230,6 +230,55 @@ export default function toTOML(cst: CST, format: TomlFormat): string {
   return lines.join(format.newLine) + format.newLine.repeat(format.trailingNewline);
 }
 
+/** Index source-ordered ranges for binary-search coverage checks, falling back when order changes. */
+export function createCopiedRanges() {
+  const bySource = new Map<string, {
+    starts: number[];
+    maxEnds: number[];
+    ranges: Array<[number, number]>;
+    ordered: boolean;
+  }>();
+  return {
+    add(source: string, start: number, end: number): void {
+      let entry = bySource.get(source);
+      if (!entry) {
+        entry = { starts: [], maxEnds: [], ranges: [], ordered: true };
+        bySource.set(source, entry);
+      }
+
+      entry.ranges.push([start, end]);
+      const last = entry.starts.length - 1;
+      if (entry.ordered && (last < 0 || start >= entry.starts[last])) {
+        entry.starts.push(start);
+        entry.maxEnds.push(last < 0 ? end : Math.max(entry.maxEnds[last], end));
+      } else {
+        entry.ordered = false;
+      }
+    },
+    covers(source: string, start: number, end: number): boolean {
+      const entry = bySource.get(source);
+      if (!entry) return false;
+      if (!entry.ordered) return entry.ranges.some(([rangeStart, rangeEnd]) =>
+        rangeStart <= start && rangeEnd >= end
+      );
+
+      let low = 0;
+      let high = entry.starts.length - 1;
+      let found = -1;
+      while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (entry.starts[middle] <= start) {
+          found = middle;
+          low = middle + 1;
+        } else {
+          high = middle - 1;
+        }
+      }
+      return found >= 0 && entry.maxEnds[found] >= end;
+    }
+  };
+}
+
 /**
  * Source-aware emitter used while CST ranges replace coordinate painting.
  * Clean nodes copy their original text. Dirty nodes emit in structural order,
@@ -240,7 +289,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
     ? Array.from(cst as Iterable<TreeNode>)
     : [cst as unknown as TreeNode];
   const chunks: string[] = [];
-  const copiedRanges: Array<{ source: string; start: number; end: number }> = [];
+  const copiedRanges = createCopiedRanges();
   const hostedComments: Comment[] = [];
   const consumedComments = new WeakSet<Comment>();
   let line = 1;
@@ -524,9 +573,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
   const emitNode = (node: TreeNode, place = true): void => {
     if (node.type === NodeType.Comment && consumedComments.has(node as Comment)) return;
     const source = getNodeSource(node);
-    if (source !== undefined && node.range && copiedRanges.some(copied =>
-      copied.source === source && copied.start <= node.range![0] && copied.end >= node.range![1]
-    )) {
+    if (source !== undefined && node.range && copiedRanges.covers(source, node.range[0], node.range[1])) {
       return;
     }
     if (canCopyWholeNode(node) && sourceSubtreeReusable(node) && node.range && source !== undefined) {
@@ -535,7 +582,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
       if (expectedLeaf === undefined || expectedLeaf === slice) {
         if (place) advanceTo(node.loc.start.line, node.loc.start.column);
         append(slice);
-        copiedRanges.push({ source, start: node.range[0], end: node.range[1] });
+        copiedRanges.add(source, node.range[0], node.range[1]);
         return;
       }
     }
