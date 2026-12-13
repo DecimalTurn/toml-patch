@@ -231,7 +231,7 @@ export default function toTOML(cst: CST, format: TomlFormat): string {
 }
 
 /** Index source-ordered ranges for binary-search coverage checks, falling back when order changes. */
-function createCopiedRanges() {
+export function createCopiedRanges() {
   const bySource = new Map<string, {
     starts: number[];
     maxEnds: number[];
