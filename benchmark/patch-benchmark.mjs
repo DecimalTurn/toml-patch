@@ -142,6 +142,13 @@ const scenarios = [
     fixtures: patchFixtures['aot-unrelated-scalar-edit'],
   },
   {
+    id: 'large-document-structural-edit',
+    title: 'Add a scalar to a large existing document',
+    description: 'Add one root key so patching copies thousands of untouched source ranges.',
+    implementations: ['full'],
+    fixtures: patchFixtures['large-document-structural-edit'],
+  },
+  {
     id: 'aot-bulk-add',
     title: 'Add many array-of-tables entries',
     description: 'Add 2,000 entries to a new or existing array of tables.',
