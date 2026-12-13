@@ -345,8 +345,8 @@ export function patchCst(
   }
 
   const existingSource = items.length > 0 ? getNodeSource(items[0]) : undefined;
-  const scalarSourceEdits = existingSource
-    ? createScalarSourceEdits(existingSource, existing_document, updated_document, changes, format)
+  const primitiveSourceEdits = existingSource
+    ? createPrimitiveSourceEdits(existingSource, existing_document, updated_document, changes, format)
     : undefined;
 
   // Snapshot every node that exists BEFORE any change is applied. Passed through to
@@ -374,8 +374,8 @@ export function patchCst(
     inlineTableStartExplicit,
     updated_js_raw
   );
-  const directlyPatchedToml = existingSource && scalarSourceEdits
-    ? writeScalarSourceEdits(existingSource, scalarSourceEdits)
+  const directlyPatchedToml = existingSource && primitiveSourceEdits
+    ? writePrimitiveSourceEdits(existingSource, primitiveSourceEdits)
     : undefined;
   const tomlString = directlyPatchedToml ?? normalizeInlineCommentAlignmentInString(
     patched_document,
@@ -389,26 +389,26 @@ export function patchCst(
   };
 }
 
-interface ScalarSourceEdit {
+interface PrimitiveSourceEdit {
   start: number;
   end: number;
   replacement: Value;
 }
 
-function createScalarSourceEdits(
+function createPrimitiveSourceEdits(
   source: string,
   existing: Document,
   updated: Document,
   changes: Change[],
   format: TomlFormat
-): ScalarSourceEdit[] | undefined {
+): PrimitiveSourceEdit[] | undefined {
   if (changes.length === 0 || source.includes('#') ||
       !sourceIndentationMatchesFormat(source, format) ||
       !sourceLineEndingsMatchFormat(source, format)) {
     return undefined;
   }
 
-  const edits: ScalarSourceEdit[] = [];
+  const edits: PrimitiveSourceEdit[] = [];
   for (const change of changes) {
     if (!isEdit(change)) return undefined;
     const existingNode = tryFindByPath(existing, change.path);
@@ -426,8 +426,8 @@ function createScalarSourceEdits(
     }
 
     const range = existingNode.value.range;
-    const originalText = scalarValueText(existingNode.value);
-    const replacementText = scalarValueText(replacementNode.value);
+    const originalText = primitiveValueText(existingNode.value);
+    const replacementText = primitiveValueText(replacementNode.value);
     if (!range || originalText === undefined || replacementText === undefined ||
         getNodeSource(existingNode.value) !== source ||
         range[0] < 0 || range[1] < range[0] || range[1] > source.length ||
@@ -469,7 +469,7 @@ function sourceLineEndingsMatchFormat(source: string, format: TomlFormat): boole
   return countTrailingNewlines(source) === format.trailingNewline;
 }
 
-function scalarValueText(value: Value): string | undefined {
+function primitiveValueText(value: Value): string | undefined {
   if (isString(value) || isIntegerNode(value) || isFloat(value) || isDateTime(value)) {
     return value.raw;
   }
@@ -477,11 +477,11 @@ function scalarValueText(value: Value): string | undefined {
   return undefined;
 }
 
-function writeScalarSourceEdits(source: string, edits: ScalarSourceEdit[]): string | undefined {
+function writePrimitiveSourceEdits(source: string, edits: PrimitiveSourceEdit[]): string | undefined {
   const chunks: string[] = [];
   let cursor = 0;
   for (const edit of edits) {
-    const replacement = scalarValueText(edit.replacement);
+    const replacement = primitiveValueText(edit.replacement);
     if (replacement === undefined || /[\r\n]/u.test(replacement)) return undefined;
     chunks.push(source.slice(cursor, edit.start), replacement);
     cursor = edit.end;

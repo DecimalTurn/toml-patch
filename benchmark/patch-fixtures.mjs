@@ -45,14 +45,14 @@ function makeAotSource(familyCount) {
   return `${lines.join('\n')}\n`;
 }
 
-function makeFlatScalarSource(keyCount) {
+function makeFlatPrimitiveSource(keyCount) {
   const lines = Array.from({ length: keyCount }, (_, index) =>
     `setting_${String(index).padStart(4, '0')} = ${index}`
   );
   return `${lines.join('\n')}\n`;
 }
 
-const largeFlatScalarSource = makeFlatScalarSource(4096);
+const largeFlatPrimitiveSource = makeFlatPrimitiveSource(4096);
 
 function makeAotEntries(count) {
   return Array.from({ length: count }, (_, id) => ({ id, name: `item ${id}` }));
@@ -97,10 +97,10 @@ export const patchFixtures = {
       document.server.host = '127.0.0.1';
     },
   }],
-  'scalar-source-edit': [{
-    name: 'large-flat-document-first-scalar',
-    source: largeFlatScalarSource,
-    expectedOutput: largeFlatScalarSource.replace(
+  'primitive-source-edit': [{
+    name: 'large-flat-document-first-primitive',
+    source: largeFlatPrimitiveSource,
+    expectedOutput: largeFlatPrimitiveSource.replace(
       'setting_0000 = 0\n',
       'setting_0000 = 999999\n'
     ),

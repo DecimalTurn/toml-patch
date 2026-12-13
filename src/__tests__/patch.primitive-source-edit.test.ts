@@ -22,7 +22,7 @@ beforeEach(() => {
 test.each([
   ['LF', 'a = 1\n', 'a = 2\n'],
   ['CRLF', 'a = 1\r\n', 'a = 2\r\n']
-])('uses source edits for scalar changes in %s documents', (_lineEnding, source, expected) => {
+])('uses source edits for primitive changes in %s documents', (_lineEnding, source, expected) => {
   const updated = parse(source);
   updated.a = 2;
 

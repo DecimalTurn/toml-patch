@@ -14,7 +14,7 @@ test('it should apply edit to key-value', () => {
   expect(patch(example, value)).toMatchSnapshot();
 });
 
-test('uses original source slices for isolated scalar edits', () => {
+test('uses original source slices for isolated primitive edits', () => {
   const source = dedent`
     title  = "old"
 
