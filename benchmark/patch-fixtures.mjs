@@ -110,6 +110,16 @@ export const patchFixtures = {
       document.setting_0000 = 999999;
     },
   }],
+  'large-document-structural-edit': [{
+    name: 'large-flat-document-add-scalar',
+    source: largeFlatScalarSource,
+    expectedOutput: `${largeFlatScalarSource}added_setting = 999999\n`,
+    iterations: { full: 1 },
+    implementations: ['full'],
+    update(document) {
+      document.added_setting = 999999;
+    },
+  }],
   'aot-unrelated-scalar-edit': [
     { familyCount: 64, iterations: { full: 8, lite: 30, smol: 400 } },
     { familyCount: 256, iterations: { full: 2, lite: 8, smol: 100 } },
