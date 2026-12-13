@@ -20,6 +20,7 @@ import {
   isInlineTable,
   isInlineItem,
   isString,
+  isBoolean,
   isComment,
   isInteger as isIntegerNode,
   Integer as IntegerNode,
@@ -45,7 +46,7 @@ import { applyKeyOrderMoves } from './update-order';
 import { generateInlineItem, generateTable, generateTableArray, generateString, generateKey, generateKeyValue, generateComment } from './generate';
 import { IS_BARE_KEY, createNewlineScanState } from './tokenizer';
 import { escapeStringContent } from './escape-preference';
-import { resolveTomlFormat } from './toml-format';
+import { countTrailingNewlines, resolveTomlFormat } from './toml-format';
 import { arrayHadTrailingCommas, tableHadTrailingCommas, postInlineItemRemovalAdjustment, calculateTableDepth, normalizeGeneratedInlineContainerRows, normalizeInlineContainerRows } from './formatter';
 import { DateFormatHelper, padFractionalSeconds } from './date-format';
 import {
@@ -56,7 +57,7 @@ import {
   recordInlineTableCommentDelta
 } from './comment-alignment';
 import { getSpan } from './location';
-import { attachSources } from './cst-source';
+import { attachSources, getNodeSource } from './cst-source';
 import { stripLeadingBom, UTF8_BOM } from './decode-utf8';
 import traverse from './traverse';
 import { prepareInsertedNestedInlineContainer, positionGeneratedNestedInlineTables } from './inline-layout';
@@ -343,6 +344,11 @@ export function patchCst(
     };
   }
 
+  const existingSource = items.length > 0 ? getNodeSource(items[0]) : undefined;
+  const primitiveSourceEdits = existingSource
+    ? createPrimitiveSourceEdits(existingSource, existing_document, updated_document, changes, format)
+    : undefined;
+
   // Snapshot every node that exists BEFORE any change is applied. Passed through to
   // applyKeyOrderMoves, which feeds it to resolveGroups' isEligibleForLeading predicate so a
   // key that was just Added by this same patch can't adopt a preceding comment block via R2 —
@@ -368,7 +374,10 @@ export function patchCst(
     inlineTableStartExplicit,
     updated_js_raw
   );
-  const tomlString = normalizeInlineCommentAlignmentInString(
+  const directlyPatchedToml = existingSource && primitiveSourceEdits
+    ? writePrimitiveSourceEdits(existingSource, primitiveSourceEdits)
+    : undefined;
+  const tomlString = directlyPatchedToml ?? normalizeInlineCommentAlignmentInString(
     patched_document,
     toTOMLCursor(patched_document.items, format),
     format
@@ -378,6 +387,107 @@ export function patchCst(
     tomlString,
     document: patched_document
   };
+}
+
+interface PrimitiveSourceEdit {
+  start: number;
+  end: number;
+  replacement: Value;
+}
+
+function createPrimitiveSourceEdits(
+  source: string,
+  existing: Document,
+  updated: Document,
+  changes: Change[],
+  format: TomlFormat
+): PrimitiveSourceEdit[] | undefined {
+  if (changes.length === 0 || source.includes('#') ||
+      !sourceIndentationMatchesFormat(source, format) ||
+      !sourceLineEndingsMatchFormat(source, format)) {
+    return undefined;
+  }
+
+  const edits: PrimitiveSourceEdit[] = [];
+  for (const change of changes) {
+    if (!isEdit(change)) return undefined;
+    const existingNode = tryFindByPath(existing, change.path);
+    const replacementNode = tryFindByPath(updated, change.path);
+    if (!existingNode || !replacementNode ||
+        !isKeyValue(existingNode) || !isKeyValue(replacementNode)) {
+      return undefined;
+    }
+
+    const key = existingNode.key.value;
+    if (key.length === 0 || key.length > change.path.length ||
+        !arraysEqual(change.path.slice(-key.length), key) ||
+        !arraysEqual(key, replacementNode.key.value)) {
+      return undefined;
+    }
+
+    const range = existingNode.value.range;
+    const originalText = primitiveValueText(existingNode.value);
+    const replacementText = primitiveValueText(replacementNode.value);
+    if (!range || originalText === undefined || replacementText === undefined ||
+        getNodeSource(existingNode.value) !== source ||
+        range[0] < 0 || range[1] < range[0] || range[1] > source.length ||
+        source.slice(range[0], range[1]) !== originalText ||
+        /[\r\n]/u.test(replacementText)) {
+      return undefined;
+    }
+
+    edits.push({ start: range[0], end: range[1], replacement: replacementNode.value });
+  }
+
+  edits.sort((left, right) => left.start - right.start || left.end - right.end);
+  for (let index = 1; index < edits.length; index++) {
+    if (edits[index].start < edits[index - 1].end) return undefined;
+  }
+
+  return edits;
+}
+
+function sourceIndentationMatchesFormat(source: string, format: TomlFormat): boolean {
+  for (const [indentation] of source.matchAll(/^[\t ]+(?=\S)/gmu)) {
+    if (format.useTabsForIndentation ? indentation.includes(' ') : indentation.includes('\t')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sourceLineEndingsMatchFormat(source: string, format: TomlFormat): boolean {
+  const hasCrlf = source.includes('\r\n');
+  const withoutCrlf = source.replace(/\r\n/gu, '');
+  if (withoutCrlf.includes('\r') || (hasCrlf && withoutCrlf.includes('\n'))) return false;
+
+  if (source.includes('\n')) {
+    const sourceNewLine = source.includes('\r\n') ? '\r\n' : '\n';
+    if (sourceNewLine !== format.newLine) return false;
+  }
+
+  return countTrailingNewlines(source) === format.trailingNewline;
+}
+
+function primitiveValueText(value: Value): string | undefined {
+  if (isString(value) || isIntegerNode(value) || isFloat(value) || isDateTime(value)) {
+    return value.raw;
+  }
+  if (isBoolean(value)) return String(value.value);
+  return undefined;
+}
+
+function writePrimitiveSourceEdits(source: string, edits: PrimitiveSourceEdit[]): string | undefined {
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    const replacement = primitiveValueText(edit.replacement);
+    if (replacement === undefined || /[\r\n]/u.test(replacement)) return undefined;
+    chunks.push(source.slice(cursor, edit.start), replacement);
+    cursor = edit.end;
+  }
+  chunks.push(source.slice(cursor));
+  return chunks.join('');
 }
 
 function valuesEqualIterative(left: any, right: any): boolean {

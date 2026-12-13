@@ -11,6 +11,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ### Changed
 
+- Patching (full): speed up eligible edits to primitive values by writing replacements directly into the original TOML source. ([#354])
 - Stringify (full): improve performance for large TOML documents. ([#341])
 - Patching (full): improve performance when adding many entries to an array of tables. ([#351])
 - Patching (full): improve performance when editing large TOML documents. ([#355])
@@ -29,14 +30,14 @@ Version labels identify the affected distribution: (full) is the standard packag
 ### Fixed
 
 - Parsing: reject redefining a date value as a table, either with dotted keys (`released = 1979-05-27` followed by `released.note = "first"`) or with a `[released.notes]` / `[[released.notes]]` header. This is invalid TOML and the extra keys were silently dropped from the result. ([#344])
-- Patching: replacing a table that a later `[[array]]` entry defines only through a sub-table header (`[servers.ports.config]`) with a scalar now writes the value in that entry, instead of in an earlier entry's `[[servers.ports]]` or `[servers.ports]` section. ([#345])
+- Patching: replacing a table that a later `[[array]]` entry defines only through a sub-table header (`[servers.ports.config]`) with a primitive value now writes the value in that entry, instead of in an earlier entry's `[[servers.ports]]` or `[servers.ports]` section. ([#345])
 - Patching: replacing an array of tables nested in an `[[array]]` entry (`[[servers.ports]]`) with a table now keeps it as a `[servers.ports]` section in that entry. An empty table no longer drops the key, and a table with values is no longer rewritten as dotted keys (`ports.number = 8080`). ([#345])
 - Patching: removing and inserting entries in the same `[[array]]` no longer throws "Node not found", including in an `[[array]]` nested in a later entry when an earlier entry is removed. It also no longer defines a key twice in entries that own sub-tables, or drops the intermediate key of a nested `[[catalog.section.items]]`. ([#345])
-- Patching: adding a scalar to an `[[array]]`, which rewrites it as an inline array, no longer throws "Node not found" when the same patch also removes or inserts entries in that array or in an `[[array]]` nested in one of its entries. ([#345])
+- Patching: adding a primitive value to an `[[array]]`, which rewrites it as an inline array, no longer throws "Node not found" when the same patch also removes or inserts entries in that array or in an `[[array]]` nested in one of its entries. ([#345])
 - Patching: replacing a value in an `[[array]]` entry with tables nested deeper than `inlineTableStart` allows as sections no longer writes their keys as dotted keys above the new `[servers.ports]` or `[[groups.route]]` header, which redefined the key. Those tables are now inline, and the ones that `inlineTableStart` allows as sections follow their parent section. `inlineTableStart` now counts the depth from the document root for these values, as `stringify()` does, instead of from the entry. New sections follow the blank-line spacing of the sections they replace. ([#345])
 - Patching: removing an `[[array]]` entry that owns a sub-table while inserting entries before it no longer writes an inserted entry twice, loses another, or leaves the removed entry's `[lines.discount]` sub-table behind. ([#345])
 - Patching: removing an `[[array]]` entry while changing the keys of an entry in an `[[array]]` nested in a later entry now applies those changes. The old keys were kept and the new ones dropped. ([#345])
-- Patching: adding a scalar to an `[[array]]` along with other entries no longer writes the scalar twice in the resulting inline array. ([#345])
+- Patching: adding a primitive value to an `[[array]]` along with other entries no longer writes the primitive value twice in the resulting inline array. ([#345])
 - Patching: an object added to an `[[array]]` entry, in a new `[[array]]` entry, or under a sub-table such as `[servers.ports]` or `[server.ports]`, now follows `inlineTableStart`: it is written as a section when the option asks for one, instead of always inline, and the section stays right after its parent, inside the same `[[array]]` entry. ([#345])
 - Patching: adding a new array of tables at the root of a document (`items = [{ sku = "apple" }]`) no longer throws "Node not found". The entries are written as `[[items]]` sections at the end of the document. ([#346])
 - Patching: when a key keeps its inline-table value under a new name (`limits = { cpu = 2 }` becomes `quota = { cpu = 2 }`), the key is renamed in place instead of throwing "Item not found in parent for replace". The same holds for a root key holding an array of inline tables, which threw "Node not found". ([#346])
@@ -62,7 +63,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ### Fixed
 
-- Patching: remove descendant table headers when replacing a dotted-key table with a scalar, including inside array-of-tables entries. ([#333])
+- Patching: remove descendant table headers when replacing a dotted-key table with a primitive value, including inside array-of-tables entries. ([#333])
 - Patching: preserve nested table and array-of-tables formatting when rebuilding array-of-tables entries and correctly handle appending primitive values to mixed arrays. ([#328])
 - Parsing: reject dotted assignments that traverse inherited properties of date values such as `.toISOString()`. ([#332])
 - Patching: reject array-of-tables headers that conflict with an implicit parent table. ([#332])
@@ -590,6 +591,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#349]: https://github.com/DecimalTurn/toml-patch/pull/349
 [#350]: https://github.com/DecimalTurn/toml-patch/issues/350
 [#351]: https://github.com/DecimalTurn/toml-patch/pull/351
+[#354]: https://github.com/DecimalTurn/toml-patch/pull/354
 [#355]: https://github.com/DecimalTurn/toml-patch/pull/355
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
