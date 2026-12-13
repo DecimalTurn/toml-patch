@@ -30,6 +30,17 @@ test.each([
   expect(cursorCalls.count).toBe(0);
 });
 
+test.each([
+  ['spaces to tabs', '  a = 1\r\n', { useTabsForIndentation: true }, '\t\ta = 2\r\n'],
+  ['tabs to spaces', '\t\ta = 1\r\n', { useTabsForIndentation: false }, '  a = 2\r\n']
+])('falls back when formatting changes indentation from %s', (_description, source, format, expected) => {
+  const updated = parse(source);
+  updated.a = 2;
+
+  expect(patch(source, updated, format)).toBe(expected);
+  expect(cursorCalls.count).toBe(1);
+});
+
 test('falls back to CST serialization when the source has comments', () => {
   const source = 'a = 1 # keep this comment\n';
   const updated = parse(source);

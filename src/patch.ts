@@ -402,7 +402,9 @@ function createScalarSourceEdits(
   changes: Change[],
   format: TomlFormat
 ): ScalarSourceEdit[] | undefined {
-  if (changes.length === 0 || source.includes('#') || !sourceLineEndingsMatchFormat(source, format)) {
+  if (changes.length === 0 || source.includes('#') ||
+      !sourceIndentationMatchesFormat(source, format) ||
+      !sourceLineEndingsMatchFormat(source, format)) {
     return undefined;
   }
 
@@ -443,6 +445,15 @@ function createScalarSourceEdits(
   }
 
   return edits;
+}
+
+function sourceIndentationMatchesFormat(source: string, format: TomlFormat): boolean {
+  for (const [indentation] of source.matchAll(/^[\t ]+(?=\S)/gmu)) {
+    if (format.useTabsForIndentation ? indentation.includes(' ') : indentation.includes('\t')) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function sourceLineEndingsMatchFormat(source: string, format: TomlFormat): boolean {
