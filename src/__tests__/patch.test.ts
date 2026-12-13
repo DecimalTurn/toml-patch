@@ -14,6 +14,31 @@ test('it should apply edit to key-value', () => {
   expect(patch(example, value)).toMatchSnapshot();
 });
 
+test('uses original source slices for isolated scalar edits', () => {
+  const source = dedent`
+    title  = "old"
+
+    [server]
+    host = "localhost"
+    port = 8080
+  ` + '\n';
+  const value = parse(source);
+  value.title = 'a much longer title';
+  value.server.host = 'example.test';
+  value.server.port = 9090;
+
+  const result = patch(source, value);
+
+  expect(result).toEqual(dedent`
+    title  = "a much longer title"
+
+    [server]
+    host = "example.test"
+    port = 9090
+  ` + '\n');
+  expect(parse(result)).toEqual(value);
+});
+
 test('it should add key-value to table', () => {
   const value = parse(example);
   value.owner.handle = 'timhall';
