@@ -9,6 +9,8 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+## [3.3.6] - 2026-12-14
+
 ### Changed
 
 - Patching (full): speed up eligible edits to primitive values by writing replacements directly into the original TOML source. ([#354])
