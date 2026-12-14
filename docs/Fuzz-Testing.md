@@ -262,14 +262,18 @@ variant. The workflow dispatch input is named `variant` to distinguish it
 from the composable profiles. It starts at the next seed recorded for that
 variant on the current `latest` tip.
 
-Progress is stored in the repository Actions variable `FUZZ_SEED_PROGRESS`,
-which the workflow creates the first time a variant completes successfully.
-It stores the `latest` branch commit SHA and the next seed for each runner,
-so runs at the same tip continue where they left off. When a commit changes
-the `latest` tip, the runners restart at seed 0. Failed runners do not
-advance their saved seed and will retry that range on the next run. The
-workflow serializes runs to prevent concurrent updates and does not commit
-progress to the repository.
+Progress is stored in a small JSON file in the GitHub Actions cache, not in a
+repository variable or commit. Each run restores the most recent cache entry
+and saves a new one. The state includes the `latest` branch commit SHA and the
+next seed for each variant, so a changed SHA resets all variants to seed 0.
+Manual runs must be dispatched from `latest` so they share the scheduled
+workflow's cache scope.
+
+GitHub may evict caches that have not been accessed for more than seven days
+or when storage limits are reached, so a long pause in scheduled runs can
+reset progress. Failed variants keep their starting seed while the workflow
+continues with the other selected variants; successful variants advance. The
+workflow reports failure after all selected variants have been attempted.
 
 Composable profiles can also be run locally over a seed range:
 
