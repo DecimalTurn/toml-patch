@@ -12,19 +12,23 @@ import {
 import { aotRemovalMutationStrategy, generateAotSource } from './fuzz-patch5';
 import { SeededRandom } from './randomizer';
 
-export type FuzzProfile = 'aot' | 'aot-format' | 'aot-general' | 'general-format';
+/** A reusable configuration for the shared fuzz harness, distinct from a numbered suite variant. */
+export type ComposableFuzzProfile = 'aot' | 'aot-format' | 'aot-general' | 'general-format';
 
 const formatComparator: FuzzComparator = (expected, actual, format) =>
   deepEqual(normalizeNewlines(expected, format), normalizeNewlines(actual, format));
 
 // Each profile defines how many mutations a seed applies; pass `mutationCount`
 // only to override it while investigating a seed.
-export function profileConfig(profile: FuzzProfile, mutationCount?: number): FuzzConfig {
-  const config = baseProfileConfig(profile);
+export function composableProfileConfig(
+  profile: ComposableFuzzProfile,
+  mutationCount?: number
+): FuzzConfig {
+  const config = baseComposableProfileConfig(profile);
   return mutationCount === undefined ? config : { ...config, mutationCount };
 }
 
-function baseProfileConfig(profile: FuzzProfile): FuzzConfig {
+function baseComposableProfileConfig(profile: ComposableFuzzProfile): FuzzConfig {
   switch (profile) {
     case 'aot':
       return {
@@ -73,10 +77,10 @@ function baseProfileConfig(profile: FuzzProfile): FuzzConfig {
   }
 }
 
-export function runProfile(
+export function runComposableProfile(
   seed: number,
-  profile: FuzzProfile,
+  profile: ComposableFuzzProfile,
   mutationCount?: number
 ): PatchFuzzResult {
-  return runFuzz(seed, profileConfig(profile, mutationCount));
+  return runFuzz(seed, composableProfileConfig(profile, mutationCount));
 }

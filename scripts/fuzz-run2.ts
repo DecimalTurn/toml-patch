@@ -36,3 +36,4 @@ for (let current = seed; current <= to; current++) {
 
 const end = seed + scanned - 1;
 console.log(`FAILURES: ${failures.length} (scanned ${scanned} seeds: ${seed}..${end})`);
+if (failures.length > 0) process.exit(1);

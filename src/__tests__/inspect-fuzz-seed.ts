@@ -17,7 +17,7 @@
  */
 import { randomToml, SeededRandom } from './randomizer';
 import { parse, patch, TomlFormat } from '../';
-import { runProfile, type FuzzProfile } from './fuzz-profiles';
+import { runComposableProfile, type ComposableFuzzProfile } from './fuzz-profiles';
 import { fuzzOne5 } from './fuzz-patch5';
 import { fuzzOne7 } from './fuzz-patch7';
 
@@ -30,14 +30,14 @@ const requestedVariant = !requestedProfile && process.argv.includes('--variant')
 const aotVariant = requestedVariant === '5' ? fuzzOne5 : requestedVariant === '7' ? fuzzOne7 : undefined;
 
 if (requestedProfile || aotVariant) {
-  const profile = requestedProfile as FuzzProfile;
+  const profile = requestedProfile as ComposableFuzzProfile;
   const mutationIndex = process.argv.indexOf('--mutations');
   // Without --mutations, the variant or profile uses its own mutation count.
   const profileMutationCount = mutationIndex >= 0 ? Number(process.argv[mutationIndex + 1]) : undefined;
   const profileSeed = Number(process.argv[2] || '42');
   const result = aotVariant
     ? aotVariant(profileSeed, profileMutationCount)
-    : runProfile(profileSeed, profile, profileMutationCount);
+    : runComposableProfile(profileSeed, profile, profileMutationCount);
 
   console.log('=== SEED', profileSeed, '===');
   console.log('Profile:', result.profile);

@@ -1,8 +1,8 @@
-import { runProfile, type FuzzProfile } from './fuzz-profiles';
+import { runComposableProfile, type ComposableFuzzProfile } from './fuzz-profiles';
 
 // Seeds a past sweep failed on and a fix repaired. Kept so a regression on one
 // is easy to spot.
-const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
+const historicalProfileSeeds: Partial<Record<ComposableFuzzProfile, number[]>> = {
   // Removing and inserting entries in one array of tables merged them into a
   // single edit of the whole array: patch() threw "Node not found".
   aot: [
@@ -39,9 +39,9 @@ const historicalProfileSeeds: Partial<Record<FuzzProfile, number[]>> = {
   ]
 };
 
-for (const [profile, list] of Object.entries(historicalProfileSeeds) as [FuzzProfile, number[]][]) {
+for (const [profile, list] of Object.entries(historicalProfileSeeds) as [ComposableFuzzProfile, number[]][]) {
   test.each(list)(`historical ${profile} seed %d still passes`, (seed) => {
-    const result = runProfile(seed, profile);
+    const result = runComposableProfile(seed, profile);
     expect(result.status, result.error).toBe('ok');
   });
 }
