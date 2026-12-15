@@ -20,7 +20,7 @@
  *
  *   node scripts/report-dependents.mjs
  *
- * By default this writes `docs/dependents.md` and `docs/dependents.json`, then
+ * By default this writes `docs/Dependents.md` and `docs/dependents.json`, then
  * opens the Markdown report with the operating system's default application.
  * Use `--help` for the complete option list. The most useful options are:
  *
@@ -38,7 +38,7 @@
  * page is stale, open the Dependents page in a browser, wait for it to finish
  * loading, and save it again as <Webpage, HTML Only> to:
  *
- *   docs/dependents/@decimalturn_toml-patch - npm.html
+ *   docs/Dependents/@decimalturn_toml-patch - npm.html
  *
  * Page URL: https://www.npmjs.com/package/@decimalturn/toml-patch?activeTab=dependents
  */
@@ -51,9 +51,9 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const DEFAULT_PACKAGE = '@decimalturn/toml-patch';
-const DEFAULT_OUTPUT = 'docs/dependents.md';
+const DEFAULT_OUTPUT = 'docs/Dependents.md';
 const DEFAULT_CACHE = 'docs/dependents.json';
-const DEFAULT_SAVED_PAGE = 'docs/dependents/@decimalturn_toml-patch - npm.html';
+const DEFAULT_SAVED_PAGE = 'docs/Dependents/@decimalturn_toml-patch - npm.html';
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_CONCURRENCY = 2;
 const DEPENDENTS_PAGE = 'https://www.npmjs.com/browse/depended/';
