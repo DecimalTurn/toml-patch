@@ -90,6 +90,67 @@ describe('table definition order', () => {
   });
 });
 
+describe('dotted keys after table headers', () => {
+  test('allows adding a sibling dotted-key table beneath an implicit parent table', () => {
+    const parsed = parse(dedent`
+      [a.b.c1]
+      d = 1
+      [a]
+      b.c2.d = 1
+    `);
+
+    expect(parsed).toEqual({
+      a: {
+        b: {
+          c1: { d: 1 },
+          c2: { d: 1 }
+        }
+      }
+    });
+  });
+
+  test('allows defining a sibling subtable beneath an implicit parent table', () => {
+    const parsed = parse(dedent`
+      [a.b.c]
+      x = 1
+      [a]
+      [a.b.d]
+      y = 2
+    `);
+
+    expect(parsed).toEqual({
+      a: {
+        b: {
+          c: { x: 1 },
+          d: { y: 2 }
+        }
+      }
+    });
+  });
+
+  test('rejects a header redefining a table created by a dotted key', () => {
+    const source = dedent`
+      [a.b.c]
+      x = 1
+      [a]
+      b.e.f = 1
+      [a.b.e]
+    `;
+
+    let error: unknown;
+    try {
+      parse(source);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ParseError);
+    expect((error as Error).message).toBe(
+      'Error parsing TOML (5, 1):\n[a.b.e]\n^\nImplicit table already defined: a.b.e'
+    );
+  });
+});
+
 test('it should parse special float values including negative zero', () => {
   const parsed = parse(dedent`
     # Special float values
