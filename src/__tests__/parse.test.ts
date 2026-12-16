@@ -34,6 +34,15 @@ describe('table definition order', () => {
       `
     ],
     [
+      'rejects a dotted key redefining a table created by a header',
+      dedent`
+        [a.b.c]
+        x = 1
+        [a]
+        b.c.d = 1
+      `
+    ],
+    [
       'rejects a header redefining a table created by a dotted key in an array entry',
       dedent`
         [[fruit]]
