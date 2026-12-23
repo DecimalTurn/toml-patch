@@ -44,6 +44,34 @@ describe.each(implementations)('Number format preservation (%s patch)', (_label,
     ` + '\n');
   });
 
+  test.fails('Preserves the last significant digit when writing a safe integer in exponent notation', () => {
+    const src = 'distance = 1E15 # metres\n';
+    const obj = { distance: 8_000_000_000_000_001 };
+    const result = patch(src, obj);
+
+    expect(result).toEqual('distance = 8.000000000000001E15 # metres\n');
+    expect(parse(result)).toEqual(obj);
+  });
+
+  test.fails('Does not count mantissa digit separators as decimal places', () => {
+    const src = 'rate = 1.0_0e3\n';
+    const obj = { rate: 2000 };
+    const result = patch(src, obj);
+
+    expect(result).toEqual('rate = 2.00e3\n');
+    expect(parse(result)).toEqual(obj);
+  });
+
+  test.fails('Edits an exponent float with more than 100 fractional digits', () => {
+    const zeros = '0'.repeat(101);
+    const src = `rate = 1.${zeros}e3\n`;
+    const obj = { rate: 2000 };
+    const result = patch(src, obj);
+
+    expect(result).toEqual(`rate = 2.${zeros}e3\n`);
+    expect(parse(result)).toEqual(obj);
+  });
+
   test('Preserves hexadecimal notation when editing an integer', () => {
     const src = dedent`
     a = 0xFF
@@ -1079,6 +1107,15 @@ describe.each(implementations)('Mandatory escape characters through patch (%s pa
 });
 
 describe.each(implementations)('Date/time value edits (%s patch)', (_label, patch) => {
+  test.fails('edits a date and string in place when their text values cross', () => {
+    const existing = 'row = [2025-01-01, "2025-01-02"] # date, label\n';
+    const updated = { row: [new LocalDate('2025-01-02'), '2025-01-01'] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('row = [2025-01-02, "2025-01-01"] # date, label\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
   test('should patch date by increasing it by one day', () => {
     const existing = dedent`
     # Configuration with date
@@ -1343,6 +1380,17 @@ describe.each(implementations)('Date/time value edits (%s patch)', (_label, patc
     [venue]
     name = "Convention Center"
     ` + '\n');
+  });
+});
+
+describe('Full patch array move identity', () => {
+  test.fails('reorders a date and a string with identical text representations', () => {
+    const existing = 'row = [2025-01-01, "2025-01-01"]\n';
+    const updated = { row: ['2025-01-01', new LocalDate('2025-01-01')] };
+    const result = patchFull(existing, updated);
+
+    expect(result).toEqual('row = ["2025-01-01", 2025-01-01]\n');
+    expect(parse(result)).toEqual(updated);
   });
 });
 
