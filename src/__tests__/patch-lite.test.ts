@@ -161,6 +161,74 @@ describe('edits', () => {
     `);
   });
 
+  test('distinguishes a quoted key containing a dot from a dotted path', () => {
+    const existing = dedent`
+      "app.version" = 'old' # literal key
+      app.version = "old" # nested key
+    `;
+    const updated = { 'app.version': 'stable', app: { version: 'beta' } };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(dedent`
+      "app.version" = 'stable' # literal key
+      app.version = "beta" # nested key
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('edits only the second occurrence of a subtable in an array of tables', () => {
+    const existing = dedent`
+      [[servers]]
+      [servers.http]
+      port = 80 # first
+
+      [[servers]]
+      [servers.http]
+      port = 80 # second
+    `;
+    const updated = { servers: [{ http: { port: 80 } }, { http: { port: 8080 } }] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(dedent`
+      [[servers]]
+      [servers.http]
+      port = 80 # first
+
+      [[servers]]
+      [servers.http]
+      port = 8080 # second
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('grows and shrinks values on the same row inside a multiline array', () => {
+    const existing = dedent`
+      items = [
+        { name = "a", count = 1000 }, # keep
+        { name = "a", count = 1000 },
+      ]
+    `;
+    const updated = { items: [{ name: 'a, #1', count: 2 }, { name: 'a', count: 1000 }] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(dedent`
+      items = [
+        { name = "a, #1", count = 2 }, # keep
+        { name = "a", count = 1000 },
+      ]
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test('keeps later edits aligned after replacing a multiline string in a CRLF document', () => {
+    const existing = 'note = """first\r\nsecond""" # note\r\nactive = false # flag\r\n';
+    const updated = { note: 'one\ntwo\nthree', active: true };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('note = """one\ntwo\nthree""" # note\r\nactive = true # flag\r\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
   test('preserves untouched multiline content', () => {
     const existing = dedent`
       description = """
@@ -595,6 +663,16 @@ describe('rejections', () => {
     `;
 
     expectPatchError(() => patch(existing, { ports: [2, 1, 3] }), 'ArrayReorder');
+  });
+
+  test('rejects a nested array reorder with duplicate values alongside a valid edit', () => {
+    const existing = dedent`
+      enabled = false
+      config = { ports = [80, 80, 443] }
+    `;
+    const updated = { enabled: true, config: { ports: [80, 443, 80] } };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
   });
 
   test('rejects scalar to container changes', () => {
