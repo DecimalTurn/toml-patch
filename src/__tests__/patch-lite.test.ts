@@ -301,6 +301,34 @@ describe('edits', () => {
     expect(parse(once)).toEqual(updated);
   });
 
+  test.fails('keeps the last significant digit when converting a safe integer to exponent notation', () => {
+    const existing = 'distance = 1E15 # metres\n';
+    const updated = { distance: 8_000_000_000_000_001 };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('distance = 8.000000000000001E15 # metres\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test.fails('does not count digit separators as decimal places in an exponent mantissa', () => {
+    const existing = 'rate = 1.0_0e3\n';
+    const updated = { rate: 2000 };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('rate = 2.00e3\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
+  test.fails('edits a valid exponent mantissa longer than the toFixed precision limit', () => {
+    const zeros = '0'.repeat(101);
+    const existing = `rate = 1.${zeros}e3\n`;
+    const updated = { rate: 2000 };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(`rate = 2.${zeros}e3\n`);
+    expect(parse(result)).toEqual(updated);
+  });
+
   test('encodes replacement strings with proper escaping', () => {
     const existing = 's = "old"\n';
 
@@ -472,6 +500,19 @@ describe('escape sequence case', () => {
 });
 
 describe('date edits', () => {
+  test.fails('allows a date and a string to exchange text without exchanging types', () => {
+    const existing = dedent`
+      row = [2025-01-01, "2025-01-02"] # date, label
+    `;
+    const updated = { row: [new LocalDate('2025-01-02'), '2025-01-01'] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(dedent`
+      row = [2025-01-02, "2025-01-01"] # date, label
+    `);
+    expect(parse(result)).toEqual(updated);
+  });
+
   test('edits a local date', () => {
     const existing = 'date = 1979-05-27\n';
 
@@ -663,6 +704,13 @@ describe('rejections', () => {
     `;
 
     expectPatchError(() => patch(existing, { ports: [2, 1, 3] }), 'ArrayReorder');
+  });
+
+  test.fails('rejects swapping a date and its identical string representation as a reorder', () => {
+    const existing = 'row = [2025-01-01, "2025-01-01"]\n';
+    const updated = { row: ['2025-01-01', new LocalDate('2025-01-01')] };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
   });
 
   test('rejects a nested array reorder with duplicate values alongside a valid edit', () => {
