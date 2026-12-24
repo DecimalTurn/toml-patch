@@ -1,4 +1,4 @@
-import { Value, KeyValue, Document, InlineArray, InlineTable, InlineItem, isKeyValue, isInlineArray, isInlineTable } from './cst';
+import { Value, Document, InlineArray, InlineTable, InlineItem, isKeyValue, isInlineArray, isInlineTable } from './cst';
 import {
   generateDocument,
   generateKeyValue,
@@ -46,23 +46,20 @@ export default function parseJS(
   // Enable stringify fast paths in the writer — no comments, no removals.
   markStringifyRoot(document);
   setRootIndentWidth(document, format.indentWidth);
-  const active = new WeakSet<object>();
-  active.add(value);
-  try {
-    for (const item of walkObject(
-      value,
-      format,
-      depth,
-      parentIsMultiline,
-      [],
-      active,
-      originalReferences
-    )) {
-      insert(document, document, item);
-    }
-  } finally {
-    active.delete(value);
-    if (originalRoot) originalReferences.delete(originalRoot);
+  const context: WalkContext = { format, path: [], active: new WeakSet([value]), originalReferences };
+  for (const key of Object.keys(value)) {
+    const rawValue = value[key];
+    if (rawValue === undefined) continue;
+    context.path.push(key);
+    const childValue = walkNormalizedValue(rawValue, context, depth, parentIsMultiline);
+    context.path.pop();
+    if (childValue === undefined) continue;
+    insert(document, document, generateKeyValue(
+      [key],
+      childValue,
+      depth > 0 && !parentIsMultiline,
+      format.escapeSequenceUpperCase
+    ));
   }
   applyWrites(document);
 
@@ -96,42 +93,29 @@ export default function parseJS(
   return formatEmptyLines(document);
 }
 
-function* walkObject(
-  object: any,
-  format: TomlFormat,
-  depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>
-): IterableIterator<KeyValue> {
-  for (const key of Object.keys(object)) {
-    const rawValue = object[key];
-    if (rawValue === undefined) continue;
-    path.push(key);
-    let childValue: Value | undefined;
-    try {
-      childValue = walkNormalizedValue(
-        rawValue,
-        format,
-        depth,
-        parentIsMultiline,
-        path,
-        active,
-        originalReferences,
-        true
-      );
-    } finally {
-      path.pop();
-    }
-    if (childValue === undefined) continue;
-    yield generateKeyValue(
-      [key],
-      childValue,
-      depth > 0 && !parentIsMultiline,
-      format.escapeSequenceUpperCase
-    );
-  }
+interface WalkContext {
+  format: TomlFormat;
+  /** Path of the value being visited, used in error messages. */
+  path: Array<string | number>;
+  /** Objects currently being walked, after `toJSON()`. */
+  active: WeakSet<object>;
+  /** Objects currently being walked, before `toJSON()`. */
+  originalReferences: WeakSet<object>;
+}
+
+/** An inline container whose children are still being generated. */
+interface ContainerFrame {
+  source: any;
+  /** The object's keys, or undefined when `source` is an array. */
+  keys: string[] | undefined;
+  /** Index of the child being visited. */
+  index: number;
+  container: InlineArray | InlineTable;
+  multiline: boolean;
+  /** Depth of the container's children. */
+  depth: number;
+  /** The value before `toJSON()`, when it is tracked for circular references. */
+  original: object | undefined;
 }
 
 function appendCompactInlineItem(
@@ -165,15 +149,11 @@ function appendCompactInlineItem(
   };
 }
 
-function walkValue(
-  value: any,
-  format: TomlFormat,
-  depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>
-): Value {
+/**
+ * Generates the node for a primitive value, or returns undefined when `value`
+ * is an array or object that needs a container.
+ */
+function generatePrimitive(value: any, { format, path }: WalkContext): Value | undefined {
   const minimumDecimals = format.minimumDecimals ?? 0;
 
   if (value === null) {
@@ -205,63 +185,85 @@ function walkValue(
     return generateDateTime(value, format.truncateZeroTimeInDates, format.minimumTimeDecimals ?? 0);
   } else if (typeof value !== 'object') {
     throw new TypeError(`Unsupported value type ${typeof value} at ${formatValuePath(path)}`);
-  } else {
-    if (active.has(value)) {
-      throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
-    }
-    active.add(value);
-    try {
-      return Array.isArray(value)
-        ? walkInlineArray(value, format, depth, parentIsMultiline, path, active, originalReferences)
-        : walkInlineTable(value, format, depth, parentIsMultiline, path, active, originalReferences);
-    } finally {
-      active.delete(value);
-    }
   }
+  return undefined;
 }
 
+/**
+ * Generates the node for a value and everything nested in it.
+ *
+ * Open containers are kept on an explicit stack instead of the call stack, so
+ * that the nesting depth of the input cannot overflow it.
+ *
+ * Returns undefined when `toJSON()` omits the value itself.
+ */
 function walkNormalizedValue(
   rawValue: any,
-  format: TomlFormat,
+  context: WalkContext,
   depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>,
-  omitUndefined: true
-): Value | undefined;
-function walkNormalizedValue(
-  rawValue: any,
-  format: TomlFormat,
-  depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>,
-  omitUndefined?: false
-): Value;
-function walkNormalizedValue(
-  rawValue: any,
-  format: TomlFormat,
-  depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>,
-  omitUndefined = false
+  parentIsMultiline: boolean
 ): Value | undefined {
-  const original = isTrackableReference(rawValue) ? rawValue : undefined;
-  if (original && originalReferences.has(original)) {
-    throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
-  }
-  if (original) originalReferences.add(original);
+  const { format, path, active, originalReferences } = context;
+  const frames: ContainerFrame[] = [];
 
-  try {
+  while (true) {
+    // Descend: generate the node for `rawValue`, or open a container for it.
+    const parent: ContainerFrame | undefined = frames[frames.length - 1];
+    const original = isTrackableReference(rawValue) ? rawValue : undefined;
+    if (original && originalReferences.has(original)) {
+      throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
+    }
+    if (original) originalReferences.add(original);
+
     const value = toJSON(rawValue);
-    if (omitUndefined && value === undefined) return undefined;
-    return walkValue(value, format, depth, parentIsMultiline, path, active, originalReferences);
-  } finally {
-    if (original) originalReferences.delete(original);
+    // Undefined object entries are omitted, undefined array items are rejected.
+    const omitted = value === undefined && (!parent || parent.keys !== undefined);
+    let node = omitted ? undefined : generatePrimitive(value, context);
+    if (omitted || node) {
+      if (original) originalReferences.delete(original);
+    } else {
+      if (active.has(value)) {
+        throw new TypeError(`Cannot stringify a circular structure at ${formatValuePath(path)}`);
+      }
+      active.add(value);
+      frames.push(openContainer(
+        value,
+        original,
+        format,
+        parent ? parent.depth : depth,
+        parent ? parent.multiline : parentIsMultiline
+      ));
+    }
+
+    // Ascend: attach finished nodes until a container has another child to visit.
+    let hasNextChild = false;
+    while (!hasNextChild) {
+      const frame = frames[frames.length - 1];
+      if (!frame) return node;
+
+      if (frame.index >= 0) {
+        path.pop();
+        if (node) appendChild(frame, node, format);
+      }
+
+      const { source, keys } = frame;
+      const length = keys ? keys.length : source.length;
+      while (++frame.index < length) {
+        const key = keys ? keys[frame.index] : frame.index;
+        rawValue = source[key];
+        if (keys && rawValue === undefined) continue;
+        path.push(key);
+        hasNextChild = true;
+        break;
+      }
+
+      if (!hasNextChild) {
+        node = closeContainer(frame, format);
+        active.delete(source);
+        if (frame.original) originalReferences.delete(frame.original);
+        frames.pop();
+      }
+    }
   }
 }
 
@@ -279,113 +281,55 @@ function formatValuePath(path: Array<string | number>): string {
   return result || '(root)';
 }
 
-function walkInlineArray(
-  value: Array<any>,
+function openContainer(
+  source: any,
+  original: object | undefined,
   format: TomlFormat,
   depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>
-): InlineArray {
-  const inline_array = generateInlineArray();
-  const multiline = !(value.length === 0 && depth > 0) &&
-    resolveInlineContainerLayout('array', depth, parentIsMultiline, format);
-  setInlineContainerLayout(inline_array, multiline);
-  setRootIndentWidth(inline_array, format.indentWidth);
-  markStringifyRoot(inline_array);
-  if (!multiline) {
-    for (let index = 0; index < value.length; index++) {
-      path.push(index);
-      let item: Value;
-      try {
-        item = walkNormalizedValue(
-          value[index],
-          format,
-          depth + 1,
-          multiline,
-          path,
-          active,
-          originalReferences
-        );
-      } finally {
-        path.pop();
-      }
-      const inline_array_item = generateInlineItem(item);
-
-      appendCompactInlineItem(inline_array, inline_array_item, format);
-    }
-    if (inline_array.items.length > 0 && format.trailingComma) {
-      const last = inline_array.items[inline_array.items.length - 1];
-      last.comma = true;
-      inline_array.loc.end.column++;
-    }
-    return inline_array;
-  }
-  for (let index = 0; index < value.length; index++) {
-    path.push(index);
-    let item: Value;
-    try {
-      item = walkNormalizedValue(
-        value[index],
-        format,
-        depth + 1,
-        multiline,
-        path,
-        active,
-        originalReferences
-      );
-    } finally {
-      path.pop();
-    }
-    const inline_array_item = generateInlineItem(item);
-
-    prepareInsertedNestedInlineContainer(inline_array, inline_array_item, format.indentWidth);
-    insert(inline_array, inline_array, inline_array_item);
-  }
-  applyBracketSpacing(inline_array, inline_array, format.bracketSpacing);
-  applyTrailingComma(inline_array, inline_array, format.trailingComma);
-  applyWrites(inline_array);
-
-  return inline_array;
+  parentIsMultiline: boolean
+): ContainerFrame {
+  const keys = Array.isArray(source) ? undefined : Object.keys(source);
+  const container = keys ? generateInlineTable() : generateInlineArray();
+  const isEmpty = (keys ?? source).length === 0;
+  const multiline = !(isEmpty && depth > 0) &&
+    resolveInlineContainerLayout(keys ? 'table' : 'array', depth, parentIsMultiline, format);
+  setInlineContainerLayout(container, multiline);
+  setRootIndentWidth(container, format.indentWidth);
+  markStringifyRoot(container);
+  return { source, keys, index: -1, container, multiline, depth: depth + 1, original };
 }
 
-function walkInlineTable(
-  value: object,
-  format: TomlFormat,
-  depth: number,
-  parentIsMultiline: boolean,
-  path: Array<string | number>,
-  active: WeakSet<object>,
-  originalReferences: WeakSet<object>
-): InlineTable {
-  const inline_table = generateInlineTable();
-  const multiline = !(Object.keys(value).length === 0 && depth > 0) &&
-    resolveInlineContainerLayout('table', depth, parentIsMultiline, format);
-  setInlineContainerLayout(inline_table, multiline);
-  setRootIndentWidth(inline_table, format.indentWidth);
-  markStringifyRoot(inline_table);
+function appendChild(frame: ContainerFrame, node: Value, format: TomlFormat): void {
+  const { container, keys, index, multiline } = frame;
+  const item = generateInlineItem(
+    keys
+      ? generateKeyValue([keys[index]], node, !multiline, format.escapeSequenceUpperCase)
+      : node
+  );
   if (!multiline) {
-    for (const item of walkObject(value, format, depth + 1, multiline, path, active, originalReferences)) {
-      appendCompactInlineItem(inline_table, generateInlineItem(item), format);
-    }
-    if (inline_table.items.length > 0 && format.trailingComma) {
-      const last = inline_table.items[inline_table.items.length - 1];
+    appendCompactInlineItem(container, item, format);
+    return;
+  }
+  if (!keys) prepareInsertedNestedInlineContainer(container, item, format.indentWidth);
+  insert(container, container, item);
+}
+
+function closeContainer(
+  { container, multiline }: ContainerFrame,
+  format: TomlFormat
+): InlineArray | InlineTable {
+  if (!multiline) {
+    if (container.items.length > 0 && format.trailingComma) {
+      const last = container.items[container.items.length - 1];
       last.comma = true;
-      inline_table.loc.end.column++;
+      container.loc.end.column++;
     }
-    return inline_table;
+    return container;
   }
-  for (const item of walkObject(value, format, depth + 1, multiline, path, active, originalReferences)) {
-    const inline_table_item = generateInlineItem(item);
-
-    insert(inline_table, inline_table, inline_table_item);
-  }
-  applyBracketSpacing(inline_table, inline_table, format.bracketSpacing);
-  applyTrailingComma(inline_table, inline_table, format.trailingComma);
-  applyWrites(inline_table);
-
-  return inline_table;
+  applyBracketSpacing(container, container, format.bracketSpacing);
+  applyTrailingComma(container, container, format.trailingComma);
+  applyWrites(container);
+  return container;
 }
 
 function isTrackableReference(value: any): value is object {

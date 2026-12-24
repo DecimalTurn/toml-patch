@@ -454,55 +454,87 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
       comment.range[1] <= container.range[1];
   };
 
-  const emitInlineItems = (container: InlineArray | InlineTable): void => {
-    const generatedMultilineTable = isInlineTable(container) && isGeneratedNestedTable(container);
-    let previous: InlineItem | undefined;
-    for (const current of container.items as InlineItem[]) {
-      let from = previous
-        ? {
-            line: previous.loc.end.line,
-            column: previous.loc.end.column + (previous.comma ? 1 : 0)
-          }
-        : {
-            line: container.loc.start.line,
-            column: container.loc.start.column + 1
-          };
-      const commentsBefore = hostedComments
-        .filter(comment => !consumedComments.has(comment) && commentBelongsTo(comment, container) &&
-          comment.loc.start.line >= from.line &&
-          comment.loc.end.line <= current.loc.start.line &&
-          (comment.loc.start.line > from.line || comment.loc.start.column >= from.column) &&
-          (comment.loc.end.line < current.loc.start.line || comment.loc.end.column <= current.loc.start.column) &&
-          comment.loc.start.line >= container.loc.start.line &&
-          comment.loc.end.line <= container.loc.end.line)
-        .sort((left, right) =>
-          left.loc.start.line - right.loc.start.line ||
-          left.loc.start.column - right.loc.start.column);
+  // Work left to do after the current node, most recent first. Nested inline
+  // containers are deferred here instead of emitted recursively, so their depth
+  // cannot overflow the call stack.
+  const pending: Array<() => void> = [];
 
-      if (commentsBefore.length > 0) {
-        for (const comment of commentsBefore) {
-          appendRelativeGap(from, comment.loc.start);
-          append(comment.raw);
-          consumedComments.add(comment);
-          from = comment.loc.end;
-        }
-        appendRelativeGap(from, current.loc.start);
-      } else {
-        const gap = sourceGap(container, previous, current);
-        if (gap !== undefined) {
-          append(gap);
+  const holdsInlineContainer = (node: TreeNode): boolean => {
+    if (isInlineItem(node)) node = node.item;
+    if (isKeyValue(node)) node = node.value;
+    return isInlineArray(node) || isInlineTable(node);
+  };
+
+  /** Emits a node and all the work it deferred. */
+  const emitTree = (node: TreeNode): void => {
+    const base = pending.length;
+    emitNode(node);
+    while (pending.length > base) pending.pop()!();
+  };
+
+  /**
+   * Emits the items of a container and its closing bracket. Emission pauses at
+   * an item that holds another container, then resumes after that item with
+   * `resumeAfter` set to its index.
+   */
+  const emitInlineItems = (container: InlineArray | InlineTable, resumeAfter = -1): void => {
+    const generatedMultilineTable = isInlineTable(container) && isGeneratedNestedTable(container);
+    const items = container.items as InlineItem[];
+    let previous: InlineItem | undefined;
+    for (let index = Math.max(resumeAfter, 0); index < items.length; index++) {
+      const current = items[index];
+      if (index !== resumeAfter) {
+        let from = previous
+          ? {
+              line: previous.loc.end.line,
+              column: previous.loc.end.column + (previous.comma ? 1 : 0)
+            }
+          : {
+              line: container.loc.start.line,
+              column: container.loc.start.column + 1
+            };
+        const commentsBefore = hostedComments
+          .filter(comment => !consumedComments.has(comment) && commentBelongsTo(comment, container) &&
+            comment.loc.start.line >= from.line &&
+            comment.loc.end.line <= current.loc.start.line &&
+            (comment.loc.start.line > from.line || comment.loc.start.column >= from.column) &&
+            (comment.loc.end.line < current.loc.start.line || comment.loc.end.column <= current.loc.start.column) &&
+            comment.loc.start.line >= container.loc.start.line &&
+            comment.loc.end.line <= container.loc.end.line)
+          .sort((left, right) =>
+            left.loc.start.line - right.loc.start.line ||
+            left.loc.start.column - right.loc.start.column);
+
+        if (commentsBefore.length > 0) {
+          for (const comment of commentsBefore) {
+            appendRelativeGap(from, comment.loc.start);
+            append(comment.raw);
+            consumedComments.add(comment);
+            from = comment.loc.end;
+          }
+          appendRelativeGap(from, current.loc.start);
         } else {
-        const crossSource = getNodeSource(current) !== getNodeSource(container);
-        if (previous && crossSource && current.loc.start.line === previous.loc.end.line) {
-          const commaGap = getCommaSpace(container) ?? 2;
-          const wantedSpaces = Math.max(0, commaGap - 1);
-          if (wantedSpaces > 0) append(SPACE.repeat(wantedSpaces));
-        } else {
-          appendRelativeGap(from, current.loc.start, generatedMultilineTable);
+          const gap = sourceGap(container, previous, current);
+          if (gap !== undefined) {
+            append(gap);
+          } else {
+          const crossSource = getNodeSource(current) !== getNodeSource(container);
+          if (previous && crossSource && current.loc.start.line === previous.loc.end.line) {
+            const commaGap = getCommaSpace(container) ?? 2;
+            const wantedSpaces = Math.max(0, commaGap - 1);
+            if (wantedSpaces > 0) append(SPACE.repeat(wantedSpaces));
+          } else {
+            appendRelativeGap(from, current.loc.start, generatedMultilineTable);
+          }
+          }
         }
+        if (holdsInlineContainer(current)) {
+          pending.push(() => emitInlineItems(container, index));
+          emitNode(current, false);
+          return;
         }
+        emitNode(current, false);
       }
-      emitNode(current, false);
       for (const comment of hostedComments) {
         if (consumedComments.has(comment)) continue;
         if (!commentBelongsTo(comment, container)) continue;
@@ -568,6 +600,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
         }
       }
     }
+    append(isInlineArray(container) ? ']' : '}');
   };
 
   const emitNode = (node: TreeNode, place = true): void => {
@@ -589,12 +622,12 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
 
     switch (node.type) {
       case NodeType.Document:
-        for (const item of (node as Document).items) emitNode(item);
+        for (const item of (node as Document).items) emitTree(item);
         break;
       case NodeType.Table: {
         const table = node as Table;
         emitNode(table.key, place);
-        for (const item of table.items) emitNode(item);
+        for (const item of table.items) emitTree(item);
         break;
       }
       case NodeType.TableKey: {
@@ -606,7 +639,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
       case NodeType.TableArray: {
         const tableArray = node as TableArray;
         emitNode(tableArray.key, place);
-        for (const item of tableArray.items) emitNode(item);
+        for (const item of tableArray.items) emitTree(item);
         break;
       }
       case NodeType.TableArrayKey: {
@@ -625,7 +658,8 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
         });
         append('=');
         appendRelativeGap({ line: keyValue.loc.start.line, column: keyValue.equals + 1 }, keyValue.value.loc.start);
-        emitNode(keyValue.value, false);
+        if (holdsInlineContainer(keyValue)) pending.push(() => emitNode(keyValue.value, false));
+        else emitNode(keyValue.value, false);
         break;
       }
       case NodeType.Key:
@@ -657,7 +691,6 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
         if (place) advanceTo(array.loc.start.line, array.loc.start.column);
         append('[');
         emitInlineItems(array);
-        append(']');
         break;
       }
       case NodeType.InlineTable: {
@@ -665,19 +698,25 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
         if (place) advanceTo(table.loc.start.line, table.loc.start.column);
         append('{');
         emitInlineItems(table);
-        append('}');
         break;
       }
       case NodeType.InlineItem: {
         const item = node as InlineItem;
-        emitNode(item.item, false);
-        if (item.comma) {
-          const source = getNodeSource(item);
-          if (source && item.range && item.item.range && getNodeSource(item.item) === source) {
-            const beforeComma = source.slice(item.item.range[1], item.range[1]);
-            if (/^[\t ]*$/.test(beforeComma)) append(beforeComma);
+        const emitComma = (): void => {
+          if (item.comma) {
+            const source = getNodeSource(item);
+            if (source && item.range && item.item.range && getNodeSource(item.item) === source) {
+              const beforeComma = source.slice(item.item.range[1], item.range[1]);
+              if (/^[\t ]*$/.test(beforeComma)) append(beforeComma);
+            }
+            append(',');
           }
-          append(',');
+        };
+        if (holdsInlineContainer(item)) {
+          pending.push(emitComma, () => emitNode(item.item, false));
+        } else {
+          emitNode(item.item, false);
+          emitComma();
         }
         break;
       }
@@ -690,7 +729,7 @@ export function toTOMLCursor(cst: CST, format: TomlFormat): string {
     }
   };
 
-  for (const root of roots) emitNode(root);
+  for (const root of roots) emitTree(root);
 
   const output = chunks.join('').replace(/\r\n|\n/g, format.newLine);
   return output + format.newLine.repeat(format.trailingNewline);
