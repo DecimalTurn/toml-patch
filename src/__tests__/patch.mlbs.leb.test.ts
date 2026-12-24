@@ -1705,6 +1705,39 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
     expect(parse(patched)).toEqual({ text: newText });
   });
 
+  test.fails('should not split a \\t escape when the last line is "t"', () => {
+    const existing = dedentRaw`
+      text = """option \
+        t"""
+    `;
+    const newText = 'option x\t';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(patched).toEqual(dedentRaw`
+      text = """option \
+        x\t"""
+    `);
+    expect(parse(patched)).toEqual({ text: newText });
+  });
+
+  // Splitting the hex digits of a Unicode escape produces invalid TOML
+  test.fails('should not split a \\u001B escape when the last line is "B"', () => {
+    const existing = dedentRaw`
+      text = """option \
+        B"""
+    `;
+    const newText = 'option x\u001B';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(patched).toEqual(dedentRaw`
+      text = """option \
+        x\u001B"""
+    `);
+    expect(parse(patched)).toEqual({ text: newText });
+  });
+
   test.fails('should not split an escaped quote when the last line is a content quote', () => {
     const existing = dedentRaw`
       text = """one quote\
