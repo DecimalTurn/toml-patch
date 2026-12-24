@@ -202,7 +202,9 @@ and exponent notation is kept, including whether the source wrote `e` or `E`. Tw
 kept:
 
 - **Underscore digit grouping.** `a = 1_000_000` edited to `2000000` comes back as `2000000`; the
-  full `patch()` returns `2_000_000`.
+  full `patch()` returns `2_000_000`. The full `patch()` also preserves grouping in fractional and
+  exponent digits: editing `a = 1.234_567e1_00` to `2.345678e101` returns
+  `a = 2.345_678e1_01`.
 - **A radix prefix for a negative value.** TOML prefixed integers cannot carry a sign, so a `0xff`
   source edited to a negative number falls back to decimal (`-5`). The full `patch()` does the same.
 
