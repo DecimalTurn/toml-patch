@@ -30,32 +30,43 @@ const isExempt = (file: string) =>
   // Compares the CST of every fixture file after calling TomlDocument.patch
   file === 'roundtrip.patch-parse.test.ts';
 
+// Files dedicated to patch must have at least one full output check
+const isNamedAfterPatch = (file: string) => basename(file).includes('patch');
+
+// Every file with tests calling patch is checked, including the ones dedicated to formatting,
+// comments and other features
 const patchTestFiles = readdirSync(__dirname, { recursive: true, encoding: 'utf8' })
   .map(file => file.replaceAll('\\', '/'))
-  .filter(file => /patch.*\.test\.(ts|mjs)$/.test(basename(file)))
+  .filter(file => /\.test\.(ts|mjs)$/.test(file))
   .filter(file => file !== basename(__filename))
   .filter(file => !isExempt(file))
-  .sort();
+  .map(file => ({ file, patchTests: findPatchTests(readFileSync(join(__dirname, file), 'utf8')) }))
+  .filter(({ file, patchTests }) => patchTests.length > 0 || isNamedAfterPatch(file))
+  .sort((a, b) => a.file.localeCompare(b.file));
 
-describe('patch test files check the full output of patch', () => {
-  test('should find the patch test files', () => {
-    expect(patchTestFiles).toContain('patch.test.ts');
-    expect(patchTestFiles).toContain('patch-lite.test.ts');
+const patchTestFileNames = patchTestFiles.map(({ file }) => file);
+
+describe('test files calling patch check its full output', () => {
+  test('should find the test files calling patch', () => {
+    expect(patchTestFileNames).toContain('patch.test.ts');
+    expect(patchTestFileNames).toContain('patch-lite.test.ts');
+    expect(patchTestFileNames).toContain('comment-alignment.test.ts');
   });
 
   test('should only list known gaps for files that are checked', () => {
-    const unknownFiles = Object.keys(knownGaps).filter(file => !patchTestFiles.includes(file));
+    const unknownFiles = Object.keys(knownGaps).filter(file => !patchTestFileNames.includes(file));
     expect(unknownFiles).toEqual([]);
   });
 
-  describe.each(patchTestFiles)('%s', file => {
-    const patchTests = findPatchTests(readFileSync(join(__dirname, file), 'utf8'));
+  describe.each(patchTestFiles)('$file', ({ file, patchTests }) => {
     const gaps = patchTests.filter(patchTest => !patchTest.checksFullOutput);
     const knownTitles = knownGaps[file] ?? [];
 
-    test('should have at least one test checking the full output', () => {
-      expect(patchTests.some(patchTest => patchTest.checksFullOutput), HOW_TO_FIX).toBe(true);
-    });
+    if (isNamedAfterPatch(file)) {
+      test('should have at least one test checking the full output', () => {
+        expect(patchTests.some(patchTest => patchTest.checksFullOutput), HOW_TO_FIX).toBe(true);
+      });
+    }
 
     test('should check the full output in every test calling patch', () => {
       const newGaps = gaps

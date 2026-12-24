@@ -47,6 +47,28 @@ export const knownGaps: Record<string, string[]> = {
     'should accept lenient newLine value %j as %j',
     'should handle TomlFormat constructor with all optional parameters'
   ],
+  '__js__/toml-format.test.mjs': [
+    'should work as format parameter in patch function',
+    'should produce same results as equivalent plain objects',
+    'should work with new Object() constructor',
+    'should work with Object.create patterns',
+    'should work with function constructors',
+    'should work with custom class instances',
+    'should work with objects containing methods'
+  ],
+  'comment-alignment.test.ts': [
+    'should preserve data when adjacent rows share identical trailing comment text',
+    'should keep # inside string values as data while preserving aligned trailing comments'
+  ],
+  'comment-ownership.test.ts': [
+    'removes every owned comment when every member is deleted'
+  ],
+  'inlinetablestart.test.ts': [
+    'should work correctly with patching operations'
+  ],
+  'nan-sign.test.ts': [
+    'keeps writing a negative NaN as -nan'
+  ],
   'patch-lite.test.ts': [
     're-applying the same edit is stable'
   ],
@@ -172,5 +194,32 @@ export const knownGaps: Record<string, string[]> = {
   ],
   'roundtrip.parse-patch-lite.test.ts': [
     '`roundtrip patch-lite edits: ${basename(filePath)}`'
+  ],
+  'smol-toml-compat.test.ts': [
+    'an edited smol-toml object round-trips through patch and smol re-parse',
+    'patch-lite keeps the source separator and digit count on edit'
+  ],
+  'sub-millisecond-precision.test.ts': [
+    'a widened fraction re-parses to the requested instant'
+  ],
+  'temporal.test.ts': [
+    'date-only → PlainDateTime survives roundtrip',
+    'date-only → ZonedDateTime survives roundtrip',
+    'datetime → PlainDate survives roundtrip',
+    'offset datetime → PlainDate survives roundtrip'
+  ],
+  'toml-format.test.ts': [
+    'should apply custom newLine format in patch',
+    'should apply trailingComma format in new arrays',
+    'should respect trailingComma false setting',
+    'should apply bracketSpacing format in inline tables',
+    'should handle multiple formatting options together',
+    'should handle unusual trailing newline counts',
+    'should handle zero trailing newlines',
+    'a plain patch() call with no format argument never warns about updateOrder'
+  ],
+  'update-order.test.ts': [
+    'does not warn on a successful reorder',
+    'does not warn when updateOrder is off, even for a request that would otherwise trigger one'
   ]
 };
