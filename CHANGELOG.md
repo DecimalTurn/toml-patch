@@ -9,6 +9,10 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+### Fixed
+
+- Stringify and patching (full): writing values with around 800 or more levels of nested inline tables no longer throws "Maximum call stack size exceeded" at the default stack size.
+
 ## [3.3.6] - 2026-12-14
 
 ### Changed
