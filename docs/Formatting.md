@@ -18,6 +18,7 @@ class TomlFormat {
   minimumTimeDecimals?: number
   leadingBom: boolean
   escapeSequenceUpperCase: boolean
+  integerGrouping: 'auto' | readonly number[]
   updateOrder?: boolean
   multilineTable: boolean | number | 'auto' | 'parent'
   multilineArray: boolean | number | 'auto' | 'parent'
@@ -487,6 +488,24 @@ const format = TomlFormat.default();
 format.escapeSequenceUpperCase = true;  // \u007F
 format.escapeSequenceUpperCase = false; // \u007f
 ```
+
+### `integerGrouping`
+
+- **Type:** `'auto' | readonly number[]`
+- **Default:** `'auto'`
+- **Description:** How `patch()` groups the digits of an edited decimal integer that already uses underscores.
+
+With `'auto'`, the grouping is inferred from the integer being replaced. Group sizes are read from the right, the last one repeats and a short leftmost group is filled before another underscore is added: `1_00_000` edited to `12345678` becomes `1_23_45_678`.
+
+A short integer can be ambiguous. `99_999` is written the same way with thousands and with lakhs, and `'auto'` continues it as `100_000`. Pass the group sizes to choose, again from the right and with the last one repeating:
+
+```js
+patch('a = 99_999\n', { a: 100000 });                              // a = 100_000
+patch('a = 99_999\n', { a: 100000 }, { integerGrouping: [3, 2] }); // a = 1_00_000
+patch('a = 9_9999\n', { a: 123456789 }, { integerGrouping: [4] }); // a = 1_2345_6789
+```
+
+The option only affects edited integers that already contain an underscore, so `port = 8080` never gains one. Hexadecimal, octal and binary integers always use `'auto'`. `stringify()` and the lite distribution do not use this option.
 
 ## Auto-detection and patching
 

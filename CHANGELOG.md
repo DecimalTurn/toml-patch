@@ -9,11 +9,17 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+### Added
+
+- Patching (full): add the `integerGrouping` format option to choose how underscores group the digits of edited integers, such as `[3, 2]` for lakhs and crores.
+
 ### Fixed
 
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])
 - Stringify and patching (full): writing values with around 800 or more levels of nested inline tables or arrays no longer throws "Maximum call stack size exceeded" at the default stack size. ([#358])
 - Patching (full+lite): distinguish date values from strings with matching text when detecting array edits and reorders. ([#360])
+- Patching (full): preserve mixed underscore group sizes in edited integers (`53_49_221` -> `99_99_999`) instead of repeating the size of the rightmost group.
+- Patching (full): preserve underscore grouping and radix prefixes when editing integers inside an array.
 
 ## [3.3.6] - 2026-12-14
 

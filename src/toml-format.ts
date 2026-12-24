@@ -1,4 +1,5 @@
 import { hasLeadingBom, stripLeadingBom } from './decode-utf8';
+import type { IntegerGrouping } from './digit-grouping';
 import parseTOML from './parse-toml';
 
 // Default formatting values
@@ -17,6 +18,7 @@ export const DEFAULT_UPDATE_ORDER = false;
 export const DEFAULT_MULTILINE_TABLE = 'auto';
 export const DEFAULT_MULTILINE_ARRAY = 'auto';
 export const DEFAULT_ESCAPE_SEQUENCE_UPPER_CASE = true;
+export const DEFAULT_INTEGER_GROUPING = 'auto';
 
 export type MultilineContainerMode = boolean | number | 'auto' | 'parent';
 
@@ -451,6 +453,9 @@ export function validateFormatObject(format: any): any {
     multilineTable: isMultilineContainerMode,
     multilineArray: isMultilineContainerMode,
     escapeSequenceUpperCase: isBool,
+    integerGrouping: v => v == null || v === 'auto' ||
+      (Array.isArray(v) && v.length > 0 && v.every(size => Number.isInteger(size) && size > 0))
+      ? null : 'expected "auto" or a non-empty array of positive integers',
   };
 
   const validatedFormat: any = {};
@@ -522,6 +527,7 @@ export function resolveTomlFormat(format: Partial<TomlFormat> | TomlFormat | und
         validatedFormat.multilineArray ?? fallbackFormat.multilineArray,
         validatedFormat.escapeSequenceUpperCase ?? fallbackFormat.escapeSequenceUpperCase,
         validatedFormat.minimumTimeDecimals ?? fallbackFormat.minimumTimeDecimals,
+        validatedFormat.integerGrouping ?? fallbackFormat.integerGrouping,
       );
     }
   } else {
@@ -691,6 +697,23 @@ export class TomlFormat {
    */
   escapeSequenceUpperCase: boolean;
 
+  /**
+   * How `patch()` groups the digits of an edited decimal integer that already uses underscores.
+   *
+   * `'auto'` infers the grouping from the integer being replaced. An array lists the group sizes
+   * from the right and repeats the last one, which settles the cases a short integer leaves
+   * ambiguous. Integers written without underscores stay that way, and prefixed integers
+   * (`0x`, `0o`, `0b`) always use `'auto'`. `stringify()` does not use this option.
+   *
+   * Not auto-detectable from the whole document. The caller must set it explicitly.
+   *
+   * @example
+   * - 'auto': 1_00_000 -> 2_00_000 (default)
+   * - [3]: 1_000_000
+   * - [3, 2]: 10_00_000
+   */
+  integerGrouping: IntegerGrouping;
+
   // These options were part of the original TimHall's version and are not yet implemented
   //printWidth?: number;
   //tabWidth?: number;
@@ -710,7 +733,8 @@ export class TomlFormat {
     multilineTable?: MultilineContainerMode | null,
     multilineArray?: MultilineContainerMode | null,
     escapeSequenceUpperCase?: boolean,
-    minimumTimeDecimals?: number
+    minimumTimeDecimals?: number,
+    integerGrouping?: IntegerGrouping
   ) {
     // Use provided values or fall back to defaults
     this.newLine = newLine == null ? DEFAULT_NEWLINE : normalizeNewLine(newLine);
@@ -728,6 +752,7 @@ export class TomlFormat {
     this.multilineTable = multilineTable ?? DEFAULT_MULTILINE_TABLE;
     this.multilineArray = multilineArray ?? DEFAULT_MULTILINE_ARRAY;
     this.escapeSequenceUpperCase = escapeSequenceUpperCase ?? DEFAULT_ESCAPE_SEQUENCE_UPPER_CASE;
+    this.integerGrouping = integerGrouping ?? DEFAULT_INTEGER_GROUPING;
   }
 
   /**
@@ -745,6 +770,7 @@ export class TomlFormat {
    *   - minimumDecimals: 0
    *   - minimumTimeDecimals: 0
    *   - updateOrder: false
+   *   - integerGrouping: 'auto'
    */
   static default(): TomlFormat {
     return new TomlFormat(
@@ -762,7 +788,8 @@ export class TomlFormat {
       DEFAULT_MULTILINE_TABLE,
       DEFAULT_MULTILINE_ARRAY,
       DEFAULT_ESCAPE_SEQUENCE_UPPER_CASE,
-      DEFAULT_MINIMUM_TIME_DECIMALS
+      DEFAULT_MINIMUM_TIME_DECIMALS,
+      DEFAULT_INTEGER_GROUPING
     );
   }
 

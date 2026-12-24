@@ -1,6 +1,7 @@
 import dedent from 'dedent';
 import { parse } from '../';
 import patch from '../patch';
+import { TomlFormat } from '../toml-format';
 
 /**
  * Preservation of underscore digit separators by the full `patch()`.
@@ -56,6 +57,184 @@ describe('integer digit grouping', () => {
     expect(result).toEqual(dedent`
     a = -10_000
     ` + '\n');
+  });
+});
+
+type IntegerEdit = [existing: string, value: number | bigint, expected: string];
+
+function expectIntegerEdit(
+  [existing, value, expected]: IntegerEdit,
+  format?: Partial<TomlFormat>
+): void {
+  const result = patch(`amount = ${existing}\n`, { amount: value }, format);
+
+  expect(result).toEqual(`amount = ${expected}\n`);
+  expect(parse(result)).toEqual({ amount: value });
+}
+
+// An underscore pattern is read as group sizes counted from the right, the last one repeating.
+describe('inferred integer grouping', () => {
+  describe('when the number of digits does not change', () => {
+    test.each<IntegerEdit>([
+      ['1_000_000', 2345678, '2_345_678'],
+      ['1_00_000', 234567, '2_34_567'],
+      ['1_00_00_000', 23456789, '2_34_56_789'],
+      ['1_0000_0000', 234567891, '2_3456_7891'],
+      ['1_2_3_4_5', 67891, '6_7_8_9_1'],
+      ['12_3456_78', 87654321, '87_6543_21'],
+      ['1000_000', 2345678, '2345_678'],
+      ['-1_00_000', -234567, '-2_34_567'],
+      ['1_00_000', -234567, '-2_34_567'],
+      ['9_00_71_99_25_47_40_993', 9007199254740995n, '9_00_71_99_25_47_40_995'],
+      ['0xdead_beef', 0xcafebabe, '0xcafe_babe'],
+      ['0xFF_FFFF', 0xABCDEF, '0xAB_CDEF'],
+      ['0b1010_0101', 0b11110000, '0b1111_0000'],
+      ['0o7_55', 0o644, '0o6_44'],
+    ])('%s edited to %s gives %s', (...edit) => expectIntegerEdit(edit));
+  });
+
+  describe('when digits are added', () => {
+    test.each<IntegerEdit>([
+      ['1_000', 1234567, '1_234_567'],
+      ['999_999', 1000000, '1_000_000'],
+      // The short leftmost group is filled before another separator is added.
+      ['1_00_000', 1234567, '12_34_567'],
+      ['1_00_000', 12345678, '1_23_45_678'],
+      ['99_99_999', 123456789, '12_34_56_789'],
+      ['53_49_221', 99999999, '9_99_99_999'],
+      ['1_0000', 123456789, '1_2345_6789'],
+      ['12_3456_78', 1234567891, '1234_5678_91'],
+      // A leftmost group longer than its neighbor sets the size of the groups after it.
+      ['1000_000', 12345678, '1_2345_678'],
+      ['-99_99_999', -12345678, '-1_23_45_678'],
+      ['0xff_ffff', 0x123456789, '0x1_2345_6789'],
+      ['0b1111', 0b11111, '0b11111'],
+      ['0b1111_1111', 0b100000000, '0b1_0000_0000'],
+    ])('%s edited to %s gives %s', (...edit) => expectIntegerEdit(edit));
+  });
+
+  describe('when digits are removed', () => {
+    test.each<IntegerEdit>([
+      ['1_000_000', 12345, '12_345'],
+      ['1_00_00_000', 1234567, '12_34_567'],
+      ['1_00_00_000', 123456, '1_23_456'],
+      ['1_00_00_000', 12345, '12_345'],
+      ['1_0000_0000', 12345, '1_2345'],
+      ['12_3456_78', 12345, '123_45'],
+      ['-1_00_00_000', -123456, '-1_23_456'],
+      ['0xdead_beef', 0x12345, '0x1_2345'],
+      // No separator is left once the value fits in the rightmost group.
+      ['1_00_000', 999, '999'],
+      ['1_000', 0, '0'],
+    ])('%s edited to %s gives %s', (...edit) => expectIntegerEdit(edit));
+  });
+
+  test('applies the grouping of each integer independently', () => {
+    const existing = dedent`
+      thousands = 1_000_000 # USD
+      lakhs = [1_00_000, 99_99_999]
+      nested = { crore = 1_00_00_000 }
+      port = 8080
+    ` + '\n';
+    const updated = {
+      thousands: 12345678,
+      lakhs: [234567, 12345678],
+      nested: { crore: 123456789 },
+      port: 18080
+    };
+
+    expect(patch(existing, updated)).toEqual(dedent`
+      thousands = 12_345_678 # USD
+      lakhs = [2_34_567, 1_23_45_678]
+      nested = { crore = 12_34_56_789 }
+      port = 18080
+    ` + '\n');
+  });
+});
+
+describe('integers edited inside an array', () => {
+  test('keeps grouping when elements get longer or shorter', () => {
+    expect(patch('a = [99_99_999, 1_000, 1_000_000] # mixed\n', { a: [12345678, 999, 12345] }))
+      .toEqual('a = [1_23_45_678, 999, 12_345] # mixed\n');
+  });
+
+  test('keeps grouping and comments in a multiline array', () => {
+    const existing = dedent`
+      a = [
+        99_999, # first
+        2_00_000, # second
+      ]
+    ` + '\n';
+
+    expect(patch(existing, { a: [100000, 1234567] }, { integerGrouping: [3, 2] })).toEqual(dedent`
+      a = [
+        1_00_000, # first
+        12_34_567, # second
+      ]
+    ` + '\n');
+  });
+
+  test('keeps grouping in a nested array', () => {
+    expect(patch('a = [[1_000, 2], [3_000]]\n', { a: [[1000000, 2], [3000]] }))
+      .toEqual('a = [[1_000_000, 2], [3_000]]\n');
+  });
+
+  test('keeps the radix prefix', () => {
+    expect(patch('a = [0xFF, 0b1111_0000]\n', { a: [0xAB, 0b10101010] }))
+      .toEqual('a = [0xAB, 0b1010_1010]\n');
+  });
+});
+
+describe('integerGrouping option', () => {
+  const thousands = { integerGrouping: [3] };
+  const lakhs = { integerGrouping: [3, 2] };
+
+  // One separator fits both systems. Inference repeats the only complete group.
+  test('settles a grouping that a single separator leaves ambiguous', () => {
+    expectIntegerEdit(['99_999', 100000, '100_000']);
+    expectIntegerEdit(['99_999', 100000, '1_00_000'], lakhs);
+  });
+
+  describe('[3, 2] with the Indian numbering system', () => {
+    test.each<IntegerEdit>([
+      ['1_00_000', 234567, '2_34_567'],
+      ['12_345', 54321, '54_321'],
+      ['1_000', 12345678, '1_23_45_678'],
+      ['99_999', 10000000, '1_00_00_000'],
+      ['1_00_00_000', 123456, '1_23_456'],
+      ['1_00_000', 999, '999'],
+      ['-99_999', -100000, '-1_00_000'],
+      ['1_000', 9007199254740993n, '9_00_71_99_25_47_40_993'],
+    ])('%s edited to %s gives %s', (...edit) => expectIntegerEdit(edit, lakhs));
+  });
+
+  test('takes precedence over the grouping of the edited integer', () => {
+    expectIntegerEdit(['1_00_000', 1234567, '1_234_567'], thousands);
+    expectIntegerEdit(['1_000_000', 1234567, '12_34_567'], lakhs);
+  });
+
+  test('leaves unedited integers and integers without separators alone', () => {
+    const existing = 'kept = 1_000_000\nport = 8080\nedited = 1_000\n';
+
+    expect(patch(existing, { kept: 1000000, port: 18080, edited: 100000 }, lakhs))
+      .toEqual('kept = 1_000_000\nport = 18080\nedited = 1_00_000\n');
+  });
+
+  test('does not apply to prefixed integers', () => {
+    expectIntegerEdit(['0xdead_beef', 0x123456789, '0x1_2345_6789'], lakhs);
+  });
+
+  test('can be set on a TomlFormat instance', () => {
+    const format = TomlFormat.default();
+    expect(format.integerGrouping).toBe('auto');
+
+    format.integerGrouping = [3, 2];
+    expectIntegerEdit(['99_999', 100000, '1_00_000'], format);
+  });
+
+  test.each([[[]], [[0]], [[3, -1]], [[2.5]], ['indian'], [3]])('rejects %j', value => {
+    expect(() => patch('a = 1_000\n', { a: 2000 }, { integerGrouping: value as any }))
+      .toThrow(/integerGrouping/);
   });
 });
 

@@ -39,6 +39,7 @@ import {
 } from './cst';
 import diff, { Change, ChangeType, Move, isAdd, isEdit, isRemove, isMove, isRename } from './diff';
 import findByPath, { tryFindByPath, findParent, Path } from './find-by-path';
+import { groupIntegerDigits, inferIntegerGrouping, IntegerGrouping } from './digit-grouping';
 import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan } from './utils';
 import { insert, replace, remove, applyWrites, applyBracketSpacing, hasInlineContainerNeedingTighten, deleteInlineContainerNeedingTighten, shiftNode, recalcContainerEnd, addExitOffset, markDirty, getPendingEnterOffsets, getExitOffsets, setRootIndentWidth, setInlineIndentColumn, perLine } from './writer';
 import { removeMember, moveInlineElement, findHostContainer, resolveGroups } from './comment-ownership';
@@ -1121,56 +1122,38 @@ function integerRadixOf(raw: string): { radix: number; prefix: string } | undefi
   return undefined;
 }
 
-/** Extracts the underscore grouping period: the digit count of the rightmost group. */
-function underscorePeriodOf(raw: string): number | undefined {
-  let body = raw;
-  if (body.startsWith('+') || body.startsWith('-')) body = body.slice(1);
-  if (body.startsWith('0x') || body.startsWith('0o') || body.startsWith('0b')) body = body.slice(2);
-  const lastUnderscore = body.lastIndexOf('_');
-  return lastUnderscore === -1 ? undefined : body.length - lastUnderscore - 1;
-}
-
-/** Inserts an underscore every `period` digits, counted from the right. */
-function groupDigits(digits: string, period: number): string {
-  if (digits.length <= period) return digits;
-  let result = '';
-  let count = 0;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    result = digits[i] + result;
-    count++;
-    if (count === period && i > 0) {
-      result = '_' + result;
-      count = 0;
-    }
-  }
-  return result;
-}
-
-/** Renders an integer in the style of an existing integer literal (radix, digit case, grouping). */
-function renderIntegerLike(value: number | bigint, existingRaw: string): string | undefined {
+/**
+ * Renders an integer in the style of an existing integer literal (radix, digit case, grouping).
+ * Returns undefined when the default decimal rendering already applies.
+ */
+function renderIntegerLike(
+  value: number | bigint,
+  existingRaw: string,
+  integerGrouping: IntegerGrouping
+): string | undefined {
   const radixInfo = integerRadixOf(existingRaw);
-  const period = underscorePeriodOf(existingRaw);
+  const existingDigits = radixInfo ? existingRaw.slice(2) : existingRaw.replace(/^[+-]/, '');
+  const inferredGrouping = inferIntegerGrouping(existingDigits);
+  const negative = value < 0;
 
   if (radixInfo) {
     // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
     // negative value cannot keep the original radix. Fall back to the default
     // decimal rendering by returning undefined.
-    const negative = typeof value === 'bigint' ? value < 0n : value < 0;
     if (negative) return undefined;
 
     const uppercaseHex = radixInfo.radix === 16 && /[A-F]/.test(existingRaw);
     let digits = value.toString(radixInfo.radix);
     if (uppercaseHex) digits = digits.toUpperCase();
-    return radixInfo.prefix + (period ? groupDigits(digits, period) : digits);
+    return radixInfo.prefix + (inferredGrouping ? groupIntegerDigits(digits, inferredGrouping) : digits);
   }
 
-  if (period) {
-    const negative = typeof value === 'bigint' ? value < 0n : value < 0;
-    const abs = negative ? value.toString().slice(1) : value.toString();
-    return (negative ? '-' : '') + groupDigits(abs, period);
-  }
-
-  return undefined;
+  // The option selects how a grouped integer is grouped. It does not add
+  // separators to integers written without any, such as ports and years.
+  if (!inferredGrouping) return undefined;
+  const sizes = integerGrouping === 'auto' ? inferredGrouping : integerGrouping;
+  const digits = negative ? value.toString().slice(1) : value.toString();
+  return (negative ? '-' : '') + groupIntegerDigits(digits, sizes);
 }
 
 /**
@@ -1184,7 +1167,8 @@ function preserveFormatting(
   existing: Value,
   replacement: Value,
   escapeSequenceUpperCase = true,
-  minimumTimeDecimals = 0
+  minimumTimeDecimals = 0,
+  integerGrouping: IntegerGrouping = 'auto'
 ): void {
   
   // Preserve string format (handles basic, literal, multiline in all variants)
@@ -1258,7 +1242,7 @@ function preserveFormatting(
   // the grouping and becomes `10_000`; `0xFF -> 256` stays hexadecimal `0x100`.
   if (isIntegerNode(existing) && replacement.type === NodeType.Integer) {
     const existingInt = existing as IntegerNode;
-    const newRaw = renderIntegerLike(replacement.value, existingInt.raw);
+    const newRaw = renderIntegerLike(replacement.value, existingInt.raw, integerGrouping);
     if (newRaw !== undefined) {
       const replacementInt = replacement as IntegerNode;
       replacementInt.raw = newRaw;
@@ -2838,7 +2822,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existing.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existing.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
         if (containerParent) {
           preserveAlignedInlineCommentColumn(containerParent, existing, existing.value, replacement.value);
         }
@@ -2858,7 +2842,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
             }
           }
         }
@@ -3000,7 +2984,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existingKeyValue.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existingKeyValue.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
         parent = existingKeyValue;
         existing = existingKeyValue.value;
         replacement = replacement.value;
@@ -3013,7 +2997,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
             }
           }
         }
@@ -3090,7 +3074,7 @@ function applyChanges(
         }
 
         // Preserve formatting and edit the value within
-        preserveFormatting(existingKV.value, replacement.item.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existingKV.value, replacement.item.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
         parent = existingKV;
         existing = existingKV.value;
         replacement = replacement.item.value;
@@ -3106,7 +3090,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
             }
           }
         }
@@ -3466,8 +3450,9 @@ function applyChanges(
       // string inside a nested array), preserve the existing item's comma
       // flag so the replacement doesn't introduce an unwanted trailing comma.
       if (isInlineItem(existing) && isInlineItem(replacement)) {
-        if (isString(existing.item) && isString(replacement.item)) {
-          preserveFormatting(existing.item, replacement.item, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        if ((isString(existing.item) && isString(replacement.item)) ||
+            (isIntegerNode(existing.item) && isIntegerNode(replacement.item))) {
+          preserveFormatting(existing.item, replacement.item, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
             end: { ...replacement.item.loc.end }
