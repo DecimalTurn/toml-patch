@@ -301,6 +301,7 @@ describe('edits', () => {
     expect(parse(once)).toEqual(updated);
   });
 
+  // There is not reason to lose precision when converting large safe integers to exponent notation
   test.fails('keeps the last significant digit when converting a safe integer to exponent notation', () => {
     const existing = 'distance = 1E15 # metres\n';
     const updated = { distance: 8_000_000_000_000_001 };
@@ -310,7 +311,8 @@ describe('edits', () => {
     expect(parse(result)).toEqual(updated);
   });
 
-  test.fails('does not count digit separators as decimal places in an exponent mantissa', () => {
+  //Even if lite version does not fully support digit separators, it should not count them as decimal places in an mantissa
+  test.fails('does not count digit separators as decimal places in a mantissa', () => {
     const existing = 'rate = 1.0_0e3\n';
     const updated = { rate: 2000 };
     const result = patch(existing, updated);
@@ -319,7 +321,8 @@ describe('edits', () => {
     expect(parse(result)).toEqual(updated);
   });
 
-  test.fails('edits a valid exponent mantissa longer than the toFixed precision limit', () => {
+
+  test.fails('edits a valid mantissa longer than the toFixed precision limit', () => {
     const zeros = '0'.repeat(101);
     const existing = `rate = 1.${zeros}e3\n`;
     const updated = { rate: 2000 };
@@ -500,7 +503,7 @@ describe('escape sequence case', () => {
 });
 
 describe('date edits', () => {
-  test.fails('allows a date and a string to exchange text without exchanging types', () => {
+  test('allows a date and a string to exchange text without exchanging types', () => {
     const existing = dedent`
       row = [2025-01-01, "2025-01-02"] # date, label
     `;

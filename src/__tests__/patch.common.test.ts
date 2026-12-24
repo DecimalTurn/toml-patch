@@ -53,15 +53,6 @@ describe.each(implementations)('Number format preservation (%s patch)', (_label,
     expect(parse(result)).toEqual(obj);
   });
 
-  test.fails('Does not count mantissa digit separators as decimal places', () => {
-    const src = 'rate = 1.0_0e3\n';
-    const obj = { rate: 2000 };
-    const result = patch(src, obj);
-
-    expect(result).toEqual('rate = 2.00e3\n');
-    expect(parse(result)).toEqual(obj);
-  });
-
   test.fails('Edits an exponent float with more than 100 fractional digits', () => {
     const zeros = '0'.repeat(101);
     const src = `rate = 1.${zeros}e3\n`;
