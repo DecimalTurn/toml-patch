@@ -94,6 +94,7 @@ describe('findPatchTests', () => {
     ['an asymmetric matcher', 'expect(patch(a, b)).toEqual(expect.stringContaining("x = 1"));'],
     ['a negated asymmetric matcher', 'expect(patch(a, b)).toEqual(expect.not.stringContaining("x = 1"));'],
     ['a negated comparison', 'expect(patch(a, b)).not.toBe("x = 1");'],
+    ['a check that patch does not throw', 'expect(() => patch(a, b)).not.toThrow();'],
     ['a comparison of two outputs', 'const out = patch(a, b); expect(patch(out, b)).toBe(out);']
   ])('should reject %s', (_description, testBody) => {
     expect(checksFullOutput(testBody)).toEqual([false]);
@@ -101,7 +102,8 @@ describe('findPatchTests', () => {
 
   test.each([
     ['tests that do not call patch', 'expect(parse(a)).toEqual(b);'],
-    ['calls that are expected to throw', 'expect(() => patch(a, b)).toThrow();']
+    ['calls that are expected to throw', 'expect(() => patch(a, b)).toThrow();'],
+    ['calls passed to an error helper', 'expectPatchError(() => patch(a, b), "code");']
   ])('should ignore %s', (_description, testBody) => {
     expect(checksFullOutput(testBody)).toEqual([]);
   });

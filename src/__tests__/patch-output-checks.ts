@@ -121,14 +121,29 @@ function isPatchCall(node: Node): boolean {
     PATCH_FUNCTION_NAMES.has(node.callee.name);
 }
 
+/**
+ * Matches `expect(() => patch(...)).toThrow()` and helpers such as
+ * `expectPatchError(() => patch(...))`. A `.not.toThrow()` check does not match since the
+ * call succeeds and returns an output.
+ */
+function isErrorCheck(node: Node): boolean {
+  if (node.type !== 'CallExpression') return false;
+  const { callee } = node;
+
+  if (callee.type === 'Identifier') {
+    return /^expect\w*Error$/.test(callee.name) && isFunction(node.arguments[0]);
+  }
+
+  return callee.type === 'MemberExpression' && /^toThrow/.test(callee.property.name) &&
+    callee.object.type === 'CallExpression' && callee.object.callee.name === 'expect' &&
+    isFunction(callee.object.arguments[0]);
+}
+
 function callsPatch(code: Node): boolean {
   let found = false;
   walk(code, node => {
     if (isPatchCall(node)) found = true;
-    // `expect(() => patch(...)).toThrow()` and helpers such as `expectPatchError(() => patch(...))`
-    const isErrorCheck = node.type === 'CallExpression' && node.callee.type === 'Identifier' &&
-      node.callee.name.startsWith('expect') && isFunction(node.arguments[0]);
-    return !found && !isErrorCheck;
+    return !found && !isErrorCheck(node);
   });
   return found;
 }
