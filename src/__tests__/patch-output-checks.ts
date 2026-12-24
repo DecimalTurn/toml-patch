@@ -133,6 +133,11 @@ function callsPatch(code: Node): boolean {
   return found;
 }
 
+/** Whether a node is a partial matcher such as `expect.stringContaining('x = 1')` */
+function isAsymmetricMatcher(node: Node): boolean {
+  return node.type === 'CallExpression' && getRootName(node.callee) === 'expect';
+}
+
 function checksFullOutput(code: Node): boolean {
   // Variables holding the exact string returned by `patch`
   const outputNames = new Set<string>();
@@ -160,7 +165,7 @@ function checksFullOutput(code: Node): boolean {
       if (expectCall.type === 'CallExpression' && expectCall.callee.name === 'expect' &&
           isPatchOutput(expectCall.arguments[0]) &&
           // Comparing two patch outputs says nothing about what they contain
-          !(expected && isPatchOutput(expected))) {
+          !(expected && (isPatchOutput(expected) || isAsymmetricMatcher(expected)))) {
         found = true;
       }
     }

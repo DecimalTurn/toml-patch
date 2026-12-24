@@ -91,6 +91,8 @@ describe('findPatchTests', () => {
   test.each([
     ['a reparse', 'expect(parse(patch(a, b))).toEqual(b);'],
     ['a partial match', 'expect(patch(a, b)).toContain("x = 1");'],
+    ['an asymmetric matcher', 'expect(patch(a, b)).toEqual(expect.stringContaining("x = 1"));'],
+    ['a negated asymmetric matcher', 'expect(patch(a, b)).toEqual(expect.not.stringContaining("x = 1"));'],
     ['a negated comparison', 'expect(patch(a, b)).not.toBe("x = 1");'],
     ['a comparison of two outputs', 'const out = patch(a, b); expect(patch(out, b)).toBe(out);']
   ])('should reject %s', (_description, testBody) => {
