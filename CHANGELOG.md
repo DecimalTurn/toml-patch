@@ -11,7 +11,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ### Fixed
 
-- Stringify and patching (full): writing values with around 800 or more levels of nested inline tables no longer throws "Maximum call stack size exceeded" at the default stack size.
+- Stringify and patching (full): writing values with around 800 or more levels of nested inline tables or arrays no longer throws "Maximum call stack size exceeded" at the default stack size. ([#358])
 
 ## [3.3.6] - 2026-12-14
 
@@ -599,6 +599,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#351]: https://github.com/DecimalTurn/toml-patch/pull/351
 [#354]: https://github.com/DecimalTurn/toml-patch/pull/354
 [#355]: https://github.com/DecimalTurn/toml-patch/pull/355
+[#358]: https://github.com/DecimalTurn/toml-patch/pull/358
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
 [27a02a7]: https://github.com/DecimalTurn/toml-patch/commit/27a02a746533d82026fe6f1fb6771f8e1ba5ac27
