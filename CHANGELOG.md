@@ -9,6 +9,10 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+### Fixed
+
+- Patching (full): avoid splitting escape sequences when editing multiline strings that use line-ending backslashes, which could change the value or produce invalid TOML.
+
 ## [3.3.6] - 2026-12-14
 
 ### Changed

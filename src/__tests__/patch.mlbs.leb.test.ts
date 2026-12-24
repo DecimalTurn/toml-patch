@@ -1664,16 +1664,14 @@ describe('Escape token integrity at word-wrap boundaries in LEB strings', () => 
 
 });
 
-// Known bug (full patch only): when the last line of the existing string matches the end of an
-// escape sequence in the new value, that line is kept as is and the escape is cut in half.
-// The backslash left behind is written as an escaped backslash, which changes the value.
-// Drop the `.fails` once rebuildLineContinuation stops matching inside escape sequences.
+// Unchanged trailing lines are kept as is. When the last line only matches the end of an escape
+// sequence in the new value, it must not be kept since that would cut the escape in half.
 describe('Last line matching the end of an escape sequence in LEB strings', () => {
   // By default, the dedent tag removes backslashes placed at the end of a line.
   // Disable its escape handling so that the TOML below is used exactly as written.
   const dedentRaw = dedent.withOptions({ escapeSpecialCharacters: false });
 
-  test.fails('should not split a \\n escape when the last line is "n"', () => {
+  test('should not split a \\n escape when the last line is "n"', () => {
     const existing = dedentRaw`
       text = """option \
         n"""
@@ -1689,7 +1687,7 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
     expect(parse(patched)).toEqual({ text: newText });
   });
 
-  test.fails('should not split a \\b escape when the last line is "b"', () => {
+  test('should not split a \\b escape when the last line is "b"', () => {
     const existing = dedentRaw`
       text = """plan \
         b"""
@@ -1705,7 +1703,7 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
     expect(parse(patched)).toEqual({ text: newText });
   });
 
-  test.fails('should not split a \\t escape when the last line is "t"', () => {
+  test('should not split a \\t escape when the last line is "t"', () => {
     const existing = dedentRaw`
       text = """option \
         t"""
@@ -1722,7 +1720,7 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
   });
 
   // Splitting the hex digits of a Unicode escape produces invalid TOML
-  test.fails('should not split a \\u001B escape when the last line is "B"', () => {
+  test('should not split a \\u001B escape when the last line is "B"', () => {
     const existing = dedentRaw`
       text = """option \
         B"""
@@ -1738,7 +1736,23 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
     expect(parse(patched)).toEqual({ text: newText });
   });
 
-  test.fails('should not split an escaped quote when the last line is a content quote', () => {
+  test('should not split a \\U0001F600 escape when the last line is "00"', () => {
+    const existing = dedentRaw`
+      text = """\U0001F600 option \
+        00"""
+    `;
+    const newText = '😀 option x😀';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(patched).toEqual(dedentRaw`
+      text = """\U0001F600 option \
+        x\U0001F600"""
+    `);
+    expect(parse(patched)).toEqual({ text: newText });
+  });
+
+  test('should not split an escaped quote when the last line is a content quote', () => {
     const existing = dedentRaw`
       text = """one quote\
       """"

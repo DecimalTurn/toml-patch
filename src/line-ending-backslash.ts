@@ -30,6 +30,18 @@ function detectFirstStructuralNewline(value: string): '\r\n' | '\n' {
 }
 
 /**
+ * Collects the positions that fall inside an escape sequence, past its backslash.
+ * Splitting the text at one of them would cut the escape in half.
+ */
+function findPositionsInsideEscapes(escaped: string): Set<number> {
+  const positions = new Set<number>();
+  for (const match of escaped.matchAll(/\\(?:x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4}|U[\dA-Fa-f]{8}|[^])/g)) {
+    for (let i = 1; i < match[0].length; i++) positions.add(match.index + i);
+  }
+  return positions;
+}
+
+/**
  * Rebuilds a basic multiline string (`"""`) that uses line ending backslash
  * (line-continuation) formatting.
  *
@@ -314,6 +326,10 @@ export function rebuildLineContinuation(
       // appears verbatim at the END of packInput (not overlapping the prefix).
       // Structural segments with no content (e.g. a blank closing-indent segment) are
       // not matchable — they would always match the empty string and corrupt the output.
+      // A match must not start inside an escape sequence: a line containing "n" does not
+      // match the end of a `\n` escape. The prefix has no such issue since it always
+      // consumes whole escape sequences from the start.
+      const positionsInsideEscapes = findPositionsInsideEscapes(packInput);
       let suffixCount = 0;
       let suffixChars = 0;
       for (let k = contentSegments.length - 1; k >= preservedCount; k--) {
@@ -321,7 +337,11 @@ export function rebuildLineContinuation(
         const contrib = seg.content + seg.trailingWs;
         if (contrib.length === 0) break; // structural segment — stop
         const start = packInput.length - suffixChars - contrib.length;
-        if (start >= consumedChars && packInput.slice(start, start + contrib.length) === contrib) {
+        if (
+          start >= consumedChars &&
+          !positionsInsideEscapes.has(start) &&
+          packInput.slice(start, start + contrib.length) === contrib
+        ) {
           suffixCount++;
           suffixChars += contrib.length;
         } else {
