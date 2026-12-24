@@ -13,6 +13,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])
 - Stringify and patching (full): writing values with around 800 or more levels of nested inline tables or arrays no longer throws "Maximum call stack size exceeded" at the default stack size. ([#358])
+- Patching (full+lite): distinguish date values from strings with matching text when detecting array edits and reorders.
 
 ## [3.3.6] - 2026-12-14
 

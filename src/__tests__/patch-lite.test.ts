@@ -709,7 +709,7 @@ describe('rejections', () => {
     expectPatchError(() => patch(existing, { ports: [2, 1, 3] }), 'ArrayReorder');
   });
 
-  test.fails('rejects swapping a date and its identical string representation as a reorder', () => {
+  test('rejects swapping a date and its identical string representation as a reorder', () => {
     const existing = 'row = [2025-01-01, "2025-01-01"]\n';
     const updated = { row: ['2025-01-01', new LocalDate('2025-01-01')] };
 
