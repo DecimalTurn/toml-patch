@@ -1,3 +1,4 @@
+import dedent from 'dedent';
 import patch from '../patch';
 import { parse } from '..';
 
@@ -1661,4 +1662,50 @@ describe('Escape token integrity at word-wrap boundaries in LEB strings', () => 
     expect(parse(patch(existing, obj)).text).toEqual('\r\ngoodbye\r\n world.');
   });
 
+});
+
+// Known bug (full patch only): when the last line of the existing string matches the end of an
+// escape sequence in the new value, that line is kept as is and the escape is cut in half.
+// The backslash left behind is written as an escaped backslash, which changes the value.
+// Drop the `.fails` once rebuildLineContinuation stops matching inside escape sequences.
+describe('Last line matching the end of an escape sequence in LEB strings', () => {
+  // By default, the dedent tag removes backslashes placed at the end of a line.
+  // Disable its escape handling so that the TOML below is used exactly as written.
+  const dedentRaw = dedent.withOptions({ escapeSpecialCharacters: false });
+
+  test.fails('should not split a \\n escape when the last line is "n"', () => {
+    const existing = dedentRaw`
+      text = """option \
+        n"""
+    `;
+    const newText = 'option x\n';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(parse(patched)).toEqual({ text: newText });
+  });
+
+  test.fails('should not split a \\b escape when the last line is "b"', () => {
+    const existing = dedentRaw`
+      text = """plan \
+        b"""
+    `;
+    const newText = 'plan \b';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(parse(patched)).toEqual({ text: newText });
+  });
+
+  test.fails('should not split an escaped quote when the last line is a content quote', () => {
+    const existing = dedentRaw`
+      text = """one quote\
+      """"
+    `;
+    const newText = 'one quote"""';
+
+    const patched = patch(existing, { text: newText });
+
+    expect(parse(patched)).toEqual({ text: newText });
+  });
 });
