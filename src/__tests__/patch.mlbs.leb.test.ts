@@ -1682,6 +1682,10 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
 
     const patched = patch(existing, { text: newText });
 
+    expect(patched).toEqual(dedentRaw`
+      text = """option \
+        x\n"""
+    `);
     expect(parse(patched)).toEqual({ text: newText });
   });
 
@@ -1694,6 +1698,10 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
 
     const patched = patch(existing, { text: newText });
 
+    expect(patched).toEqual(dedentRaw`
+      text = """plan \
+        \b"""
+    `);
     expect(parse(patched)).toEqual({ text: newText });
   });
 
@@ -1706,6 +1714,10 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
 
     const patched = patch(existing, { text: newText });
 
+    expect(patched).toEqual(dedentRaw`
+      text = """one quote\
+      ""\""""
+    `);
     expect(parse(patched)).toEqual({ text: newText });
   });
 });
