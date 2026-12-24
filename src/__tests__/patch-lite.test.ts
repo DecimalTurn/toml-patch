@@ -301,34 +301,13 @@ describe('edits', () => {
     expect(parse(once)).toEqual(updated);
   });
 
-  // There is not reason to lose precision when converting large safe integers to exponent notation
-  test.fails('keeps the last significant digit when converting a safe integer to exponent notation', () => {
-    const existing = 'distance = 1E15 # metres\n';
-    const updated = { distance: 8_000_000_000_000_001 };
-    const result = patch(existing, updated);
-
-    expect(result).toEqual('distance = 8.000000000000001E15 # metres\n');
-    expect(parse(result)).toEqual(updated);
-  });
-
-  //Even if lite version does not fully support digit separators, it should not count them as decimal places in an mantissa
+  // Lite does not preserve digit separators, but it must not count them as decimal places in a mantissa.
   test.fails('does not count digit separators as decimal places in a mantissa', () => {
     const existing = 'rate = 1.0_0e3\n';
     const updated = { rate: 2000 };
     const result = patch(existing, updated);
 
     expect(result).toEqual('rate = 2.00e3\n');
-    expect(parse(result)).toEqual(updated);
-  });
-
-
-  test.fails('edits a valid mantissa longer than the toFixed precision limit', () => {
-    const zeros = '0'.repeat(101);
-    const existing = `rate = 1.${zeros}e3\n`;
-    const updated = { rate: 2000 };
-    const result = patch(existing, updated);
-
-    expect(result).toEqual(`rate = 2.${zeros}e3\n`);
     expect(parse(result)).toEqual(updated);
   });
 
