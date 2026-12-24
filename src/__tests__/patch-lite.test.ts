@@ -674,19 +674,27 @@ describe('rejections', () => {
 
   // This records the current behavior for an edge case rather than a supported use.
   // An updated object is expected to use either Temporal objects or Date objects, not both.
-  // One Temporal object makes patch() read every existing date as Temporal, so the
-  // remaining Date object no longer matches its counterpart in the array. The swap is then
-  // applied as two in-place edits instead of being rejected as a reorder. Callers that stick
-  // to a single kind of date get the ArrayReorder error, as the second assertion shows.
-  test('applies a date swap in place when Temporal and Date objects are mixed', () => {
+  // One Temporal object makes patch() read every existing date as Temporal, so both kinds
+  // must compare as equal for a swap to be recognized as a reorder.
+  test('rejects a date reorder when Temporal and Date objects are mixed in the array', () => {
     const existing = 'days = [2025-01-01, 2025-01-02]\n';
-    const mixed = { days: [new LocalDate('2025-01-02'), Temporal.PlainDate.from('2025-01-01')] };
-    const temporalOnly = {
-      days: [Temporal.PlainDate.from('2025-01-02'), Temporal.PlainDate.from('2025-01-01')]
+    const updated = { days: [new LocalDate('2025-01-02'), Temporal.PlainDate.from('2025-01-01')] };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
+  });
+
+  // Same edge case, with the Temporal object outside of the reordered array.
+  test('rejects a Date reorder when another key holds a Temporal object', () => {
+    const existing = dedent`
+      start = 2024-12-31
+      days = [2025-01-01, 2025-01-02]
+    `;
+    const updated = {
+      start: Temporal.PlainDate.from('2024-12-31'),
+      days: [new LocalDate('2025-01-02'), new LocalDate('2025-01-01')]
     };
 
-    expect(patch(existing, mixed)).toEqual('days = [2025-01-02, 2025-01-01]\n');
-    expectPatchError(() => patch(existing, temporalOnly), 'ArrayReorder');
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
   });
 
   test('rejects a nested array reorder with duplicate values alongside a valid edit', () => {

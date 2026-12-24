@@ -306,7 +306,9 @@ export function stableStringify(object: any): string {
         pending.push({ value: value[index] });
       }
     } else if (isTemporal(value)) {
-      output.push(`t${JSON.stringify(value.toString())}`);
+      // Temporal and Date values share a tag so that the same date matches in either
+      // form, while the tag keeps both distinct from a string with the same text.
+      output.push(`d${JSON.stringify(value.toString())}`);
     } else if (isDate(value)) {
       output.push(`d${JSON.stringify(value.toISOString())}`);
     } else if (typeof value === 'bigint') {
