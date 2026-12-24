@@ -185,6 +185,29 @@ describe('integers edited inside an array', () => {
   });
 });
 
+describe('integers edited in different document structures', () => {
+  test.each<[label: string, existing: string, updated: any, expected: string]>([
+    ['a table', '[bank]\nbalance = 1_00_000 # INR\n', { bank: { balance: 1234567 } },
+      '[bank]\nbalance = 12_34_567 # INR\n'],
+    ['an array of tables', '[[bank]]\nbalance = 1_00_000\n\n[[bank]]\nbalance = 2_00_000\n',
+      { bank: [{ balance: 1234567 }, { balance: 200000 }] },
+      '[[bank]]\nbalance = 12_34_567\n\n[[bank]]\nbalance = 2_00_000\n'],
+    ['a dotted key', 'bank.balance = 1_00_000\n', { bank: { balance: 1234567 } },
+      'bank.balance = 12_34_567\n'],
+    ['an inline table inside an array', 'banks = [{ balance = 1_00_000 }]\n',
+      { banks: [{ balance: 1234567 }] }, 'banks = [{ balance = 12_34_567 }]\n'],
+    ['an array inside an inline table', 'bank = { balances = [1_00_000, 5] }\n',
+      { bank: { balances: [1234567, 5] } }, 'bank = { balances = [12_34_567, 5] }\n'],
+    ['an array that also loses an element', 'balances = [1_00_000, 2_00_000, 3_00_000]\n',
+      { balances: [1234567, 300000] }, 'balances = [12_34_567, 3_00_000]\n'],
+  ])('keeps grouping in %s', (_label, existing, updated, expected) => {
+    const result = patch(existing, updated);
+
+    expect(result).toEqual(expected);
+    expect(parse(result)).toEqual(updated);
+  });
+});
+
 describe('integerGrouping option', () => {
   const thousands = { integerGrouping: [3] };
   const lakhs = { integerGrouping: [3, 2] };
@@ -218,6 +241,13 @@ describe('integerGrouping option', () => {
 
     expect(patch(existing, { kept: 1000000, port: 18080, edited: 100000 }, lakhs))
       .toEqual('kept = 1_000_000\nport = 18080\nedited = 1_00_000\n');
+  });
+
+  // Without an underscore left in the source, nothing marks the integer as grouped.
+  test('does not bring back separators once an edit has removed the last one', () => {
+    const shortened = patch('amount = 1_000\n', { amount: 999 }, thousands);
+    expect(shortened).toEqual('amount = 999\n');
+    expect(patch(shortened, { amount: 1000 }, thousands)).toEqual('amount = 1000\n');
   });
 
   test('does not apply to prefixed integers', () => {

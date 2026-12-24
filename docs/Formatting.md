@@ -505,7 +505,7 @@ patch('a = 99_999\n', { a: 100000 }, { integerGrouping: [3, 2] }); // a = 1_00_0
 patch('a = 9_9999\n', { a: 123456789 }, { integerGrouping: [4] }); // a = 1_2345_6789
 ```
 
-The option only affects edited integers that already contain an underscore, so `port = 8080` never gains one. Hexadecimal, octal and binary integers always use `'auto'`. `stringify()` and the lite distribution do not use this option.
+The option only affects edited integers that already contain an underscore, so `port = 8080` never gains one. For the same reason, `1_000` edited to `999` and later to `1000` stays `1000`. Hexadecimal, octal and binary integers always use `'auto'`. `stringify()` and the lite distribution do not use this option.
 
 ## Auto-detection and patching
 
