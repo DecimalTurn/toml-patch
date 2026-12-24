@@ -16,8 +16,7 @@ import { LocalDate, LocalDateTime, OffsetDateTime } from '../parse-toml';
  * instead.
  *
  * Covered here:
- * - number format preservation (floats, exponent notation, integer radix and
- *   underscore grouping)
+ * - number format preservation (floats, exponent notation and integer radix)
  * - string format preservation (basic and literal, single-line and multiline)
  * - mandatory control-character escaping
  * - date/time value edits
