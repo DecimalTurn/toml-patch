@@ -1123,7 +1123,7 @@ function integerRadixOf(raw: string): { radix: number; prefix: string } | undefi
 }
 
 /**
- * Renders an integer in the style of an existing integer literal (radix, digit case, zero padding, grouping).
+ * Renders an integer in the style of an existing integer literal (radix, digit case, zero padding, plus sign, grouping).
  * Returns undefined when the default decimal rendering already applies.
  */
 function renderIntegerLike(
@@ -1153,10 +1153,11 @@ function renderIntegerLike(
 
   // The option selects how a grouped integer is grouped. It does not add
   // separators to integers written without any, such as ports and years.
-  if (!inferredGrouping) return undefined;
-  const sizes = integerGrouping === 'auto' ? inferredGrouping : integerGrouping;
+  const sizes = inferredGrouping && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping;
+  const sign = negative ? '-' : value > 0 && existingRaw.startsWith('+') ? '+' : '';
+  if (!sizes && sign !== '+') return undefined;
   const digits = negative ? value.toString().slice(1) : value.toString();
-  return (negative ? '-' : '') + groupIntegerDigits(digits, sizes);
+  return sign + (sizes ? groupIntegerDigits(digits, sizes) : digits);
 }
 
 /**

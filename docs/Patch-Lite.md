@@ -209,6 +209,7 @@ kept:
   source edited to a negative number falls back to decimal (`-5`). The full `patch()` does the same.
 - **Leading zeros.** `a = 0x00ff` edited to `254` comes back as `0xfe`; the full `patch()` keeps the
   width and returns `0x00fe`.
+- **An explicit plus sign.** `a = +5` edited to `6` comes back as `6`; the full `patch()` returns `+6`.
 
 ### 4. Escape sequences are always uppercase
 

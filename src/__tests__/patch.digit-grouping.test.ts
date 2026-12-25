@@ -208,6 +208,19 @@ describe('integers edited in different document structures', () => {
   });
 });
 
+describe('explicit plus sign', () => {
+  test.each<IntegerEdit>([
+    ['+1_000', 2000, '+2_000'],
+    ['+1_00_000', 1234567, '+12_34_567'],
+    ['+5', 6, '+6'],
+    ['+1_000', -2000, '-2_000'],
+    ['+5', 0, '0'],
+    ['-1_000', 2000, '2_000'],
+  ])('%s -> %s', (existing, value, expected) => {
+    expectIntegerEdit([existing, value, expected]);
+  });
+});
+
 describe('zero-padded prefixed integers', () => {
   test.each<IntegerEdit>([
     ['0x00ff_0000', 0xfe0000, '0x00fe_0000'],
