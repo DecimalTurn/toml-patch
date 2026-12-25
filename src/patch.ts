@@ -1118,42 +1118,82 @@ function integerRadixOf(raw: string): { radix: number; prefix: string } | undefi
   return undefined;
 }
 
-/**
- * Renders an integer in the style of an existing integer literal (radix, digit case, zero padding, plus sign, grouping).
- * Returns undefined when the default decimal rendering already applies.
- */
-function renderIntegerLike(
-  value: number | bigint,
-  existingRaw: string,
-  integerGrouping: IntegerGrouping
-): string | undefined {
-  const radixInfo = integerRadixOf(existingRaw);
-  const existingDigits = radixInfo ? existingRaw.slice(2) : existingRaw.replace(/^[+-]/, '');
-  const inferredGrouping = inferIntegerGrouping(existingDigits);
+/** How an integer literal is written, apart from its value. */
+interface IntegerStyle {
+  /** `0x`, `0o`, `0b` or an empty string for decimal. */
+  prefix: string;
+  radix: number;
+  uppercaseHex: boolean;
+  /** Minimum number of digits, for literals written with leading zeros. */
+  minimumDigits: number;
+  plusSign: boolean;
+  /** Group sizes counted from the right, or undefined without separators. */
+  groupSizes?: readonly number[];
+}
+
+/** Returns the digits of an integer literal, with separators but no sign or radix prefix. */
+function integerDigitsOf(raw: string): string {
+  return integerRadixOf(raw) ? raw.slice(2) : raw.replace(/^[+-]/, '');
+}
+
+/** Returns the digit count of a literal written with leading zeros, otherwise 0. */
+function zeroPaddedWidthOf(raw: string): number {
+  const digits = integerDigitsOf(raw).replace(/_/g, '');
+  return digits.startsWith('0') ? digits.length : 0;
+}
+
+function renderInteger(value: number | bigint, style: IntegerStyle): string {
   const negative = value < 0;
+  // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
+  // negative value cannot keep the radix and is written as a plain decimal.
+  if (negative && style.prefix) return value.toString();
 
-  if (radixInfo) {
-    // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
-    // negative value cannot keep the original radix. Fall back to the default
-    // decimal rendering by returning undefined.
-    if (negative) return undefined;
+  let digits = value.toString(style.radix).replace('-', '');
+  if (style.uppercaseHex) digits = digits.toUpperCase();
+  digits = digits.padStart(style.minimumDigits, '0');
+  if (style.groupSizes) digits = groupIntegerDigits(digits, style.groupSizes);
+  return (negative ? '-' : value > 0 && style.plusSign ? '+' : style.prefix) + digits;
+}
 
-    const uppercaseHex = radixInfo.radix === 16 && /[A-F]/.test(existingRaw);
-    let digits = value.toString(radixInfo.radix);
-    if (uppercaseHex) digits = digits.toUpperCase();
-    // A leading zero shows that the literal is written with a fixed width.
-    const existingPlainDigits = existingDigits.replace(/_/g, '');
-    if (existingPlainDigits.startsWith('0')) digits = digits.padStart(existingPlainDigits.length, '0');
-    return radixInfo.prefix + (inferredGrouping ? groupIntegerDigits(digits, inferredGrouping) : digits);
-  }
+/** Reads the style of an existing integer literal. */
+function integerStyleOf(raw: string, integerGrouping: IntegerGrouping): IntegerStyle {
+  const { radix, prefix } = integerRadixOf(raw) ?? { radix: 10, prefix: '' };
+  const inferredGrouping = inferIntegerGrouping(integerDigitsOf(raw));
+  return {
+    prefix,
+    radix,
+    uppercaseHex: radix === 16 && /[A-F]/.test(raw),
+    minimumDigits: prefix ? zeroPaddedWidthOf(raw) : 0,
+    plusSign: raw.startsWith('+'),
+    // The option selects how a grouped decimal integer is grouped. It does not add
+    // separators to integers written without any, such as ports and years.
+    groupSizes: inferredGrouping && !prefix && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping,
+  };
+}
 
-  // The option selects how a grouped integer is grouped. It does not add
-  // separators to integers written without any, such as ports and years.
-  const sizes = inferredGrouping && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping;
-  const sign = negative ? '-' : value > 0 && existingRaw.startsWith('+') ? '+' : '';
-  if (!sizes && sign !== '+') return undefined;
-  const digits = negative ? value.toString().slice(1) : value.toString();
-  return sign + (sizes ? groupIntegerDigits(digits, sizes) : digits);
+/**
+ * Finds the style shared by the integers of an array. Integers written in
+ * different radixes share none, and each other trait only counts when all agree.
+ */
+function sharedIntegerStyle(integers: IntegerNode[], integerGrouping: IntegerGrouping): IntegerStyle | undefined {
+  if (integers.length === 0) return undefined;
+
+  const { radix, prefix } = integerRadixOf(integers[0].raw) ?? { radix: 10, prefix: '' };
+  if (integers.some(({ raw }) => (integerRadixOf(raw)?.prefix ?? '') !== prefix)) return undefined;
+
+  const digits = integers.map(({ raw }) => integerDigitsOf(raw));
+  const positives = integers.filter(({ value }) => value > 0);
+  // Leading zeros show a fixed width when no literal is written with fewer digits.
+  const width = prefix ? integers.reduce((max, { raw }) => Math.max(max, zeroPaddedWidthOf(raw)), 0) : 0;
+  const fixedWidth = digits.every(d => d.replace(/_/g, '').length >= width);
+  return {
+    prefix,
+    radix,
+    uppercaseHex: radix === 16 && digits.some(d => /[A-F]/.test(d)) && !digits.some(d => /[a-f]/.test(d)),
+    minimumDigits: fixedWidth ? width : 0,
+    plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
+    groupSizes: sharedIntegerGrouping(digits, prefix ? 'auto' : integerGrouping),
+  };
 }
 
 /** Collects the integers of an array, including the ones in nested arrays. */
@@ -1164,36 +1204,25 @@ function integersInArray(array: InlineArray): IntegerNode[] {
 }
 
 /**
- * Groups the digits of the integers added to an array when the ones already
- * there all follow one grouping, so `[1_000, 2_000]` gains `3_000` and
- * `[[1_000], [2_000]]` gains `[3_000]`.
+ * Writes the integers of an item added to an array in the style of the ones
+ * already there, so `[1_000, 2_000]` gains `3_000` and `[[1_000], [2_000]]`
+ * gains `[3_000]`. Returns how much the last line of the item widened.
  */
-function groupIntegersAddedToArray(array: InlineArray, added: InlineItem, integerGrouping: IntegerGrouping): void {
-  const siblings = integersInArray(array);
-  // A prefixed integer shows no pattern for a decimal one to follow.
-  if (siblings.some(({ raw }) => integerRadixOf(raw))) return;
-
-  const sizes = sharedIntegerGrouping(siblings.map(({ raw }) => raw.replace(/^[+-]/, '')), integerGrouping);
-  if (sizes) groupIntegersInItem(added, sizes);
-}
-
-/** Groups the integers of an array item and returns how much its last line widened. */
-function groupIntegersInItem(added: InlineItem, sizes: readonly number[]): number {
+function styleIntegersInItem(added: InlineItem, style: IntegerStyle): number {
   const value = added.item;
   let widthDelta = 0;
 
   if (isIntegerNode(value)) {
-    const [, sign, digits] = value.raw.match(/^([+-]?)(.*)$/)!;
-    const raw = sign + groupIntegerDigits(digits, sizes);
+    const raw = renderInteger(value.value, style);
     widthDelta = raw.length - value.raw.length;
     value.raw = raw;
   } else if (isInlineArray(value)) {
     let line = value.loc.start.line;
     for (const nested of value.items) {
-      // Only what follows on the same line has to make room for the separators.
+      // Only what follows on the same line has to make room for the wider integers.
       if (nested.loc.start.line !== line) widthDelta = 0;
       shiftNode(nested, { lines: 0, columns: widthDelta }, { first_line_only: true });
-      const nestedDelta = groupIntegersInItem(nested, sizes);
+      const nestedDelta = styleIntegersInItem(nested, style);
       widthDelta = nested.loc.end.line === nested.loc.start.line ? widthDelta + nestedDelta : nestedDelta;
       line = nested.loc.end.line;
     }
@@ -1287,17 +1316,14 @@ function preserveFormatting(
     // If existing had no sign and replacement has no sign, leave as-is (nan)
   }
 
-  // Preserve integer literal formatting (underscore grouping and radix prefix)
+  // Preserve integer literal formatting (grouping, radix prefix, zero padding and plus sign)
   // when an integer is replaced by another integer. `1_000_000 -> 10000` keeps
   // the grouping and becomes `10_000`; `0xFF -> 256` stays hexadecimal `0x100`.
   if (isIntegerNode(existing) && replacement.type === NodeType.Integer) {
     const existingInt = existing as IntegerNode;
-    const newRaw = renderIntegerLike(replacement.value, existingInt.raw, integerGrouping);
-    if (newRaw !== undefined) {
-      const replacementInt = replacement as IntegerNode;
-      replacementInt.raw = newRaw;
-      replacementInt.loc.end.column = replacementInt.loc.start.column + newRaw.length;
-    }
+    const replacementInt = replacement as IntegerNode;
+    replacementInt.raw = renderInteger(replacement.value, integerStyleOf(existingInt.raw, integerGrouping));
+    replacementInt.loc.end.column = replacementInt.loc.start.column + replacementInt.raw.length;
   }
 
   // Preserve number formatting when replacing an existing float:
@@ -1418,6 +1444,8 @@ function applyChanges(
   // path keeps separate parent AOT entries distinct, while a nested key like [[a.b]] still
   // carries enough information to be re-materialised as `a.b = []`.
   const emptiedAotKeys = new Map<string, Path>();
+  // Style of the integers each array held before anything was added to it.
+  const sharedIntegerStyles = new WeakMap<InlineArray, IntegerStyle | undefined>();
 
   // Tables materialised in-place during this patch (R2 extension).  After
   // applyWrites, fix up their line position to remove spurious blank lines
@@ -2380,7 +2408,12 @@ function applyChanges(
       }
 
       if (isInlineArray(parent)) {
-        if (isInlineItem(child)) groupIntegersAddedToArray(parent, child, format.integerGrouping);
+        // Read once per array: additions follow the style, so they do not change it.
+        if (!sharedIntegerStyles.has(parent)) {
+          sharedIntegerStyles.set(parent, sharedIntegerStyle(integersInArray(parent), format.integerGrouping));
+        }
+        const integerStyle = sharedIntegerStyles.get(parent);
+        if (integerStyle && isInlineItem(child)) styleIntegersInItem(child, integerStyle);
 
         const rowNode = tryFindByPath(original, parent_path);
         const rowContainer = tryFindByPath(original, parent_path.slice(0, -1));

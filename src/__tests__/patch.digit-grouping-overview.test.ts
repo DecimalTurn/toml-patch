@@ -130,8 +130,8 @@ test('groups the digits of many edited integers in a single patch', () => {
 });
 
 /**
- * One patch that adds integers to many arrays at once. An added integer is grouped
- * when the integers already in the array all follow the same grouping.
+ * One patch that adds integers to many arrays at once. An added integer is written
+ * like the integers already in the array when they all follow the same style.
  * The comments in `existing` are only there for the reader and are removed before patching.
  */
 test('groups the digits of integers added to many arrays in a single patch', () => {
@@ -152,7 +152,7 @@ test('groups the digits of integers added to many arrays in a single patch', () 
     short_neighbor    = [500, 1_000]          # Added 12345678 => [500, 1_000, 12_345_678]
     short_addition    = [1_000, 2_000]        # Added 500 => [1_000, 2_000, 500]
     negative          = [1_000, 2_000]        # Added -12345678 => [1_000, 2_000, -12_345_678]
-    plus_signs        = [+1_000, +2_000]      # Added 12345678 => [+1_000, +2_000, 12_345_678]
+    plus_signs        = [+1_000, +2_000]      # Added 12345678 => [+1_000, +2_000, +12_345_678]
 
     [no_shared_pattern]
     no_underscores    = [2020, 2021]          # Added 12345678 => [2020, 2021, 12345678]
@@ -164,7 +164,7 @@ test('groups the digits of integers added to many arrays in a single patch', () 
     with_a_string     = [1_000, "x"]          # Added 12345678 => [1_000, "x", 12_345_678]
     with_a_float      = [1_000, 2.5]          # Added 12345678 => [1_000, 2.5, 12_345_678]
     with_hexadecimal  = [0xff_ff, 1_000]      # Added 12345678 => [0xff_ff, 1_000, 12345678]
-    only_hexadecimal  = [0x00ff, 0x0100]      # Added 0x200 => [0x00ff, 0x0100, 512]
+    only_hexadecimal  = [0x00ff, 0x0100]      # Added 0x200 => [0x00ff, 0x0100, 0x0200]
 
     [nested]
     inner_array       = [[1_000], [2_000]]    # Added 12345678 to the first array => [[1_000, 12_345_678], [2_000]]
@@ -227,7 +227,7 @@ test('groups the digits of integers added to many arrays in a single patch', () 
     short_neighbor    = [500, 1_000, 12_345_678]
     short_addition    = [1_000, 2_000, 500]
     negative          = [1_000, 2_000, -12_345_678]
-    plus_signs        = [+1_000, +2_000, 12_345_678]
+    plus_signs        = [+1_000, +2_000, +12_345_678]
 
     [no_shared_pattern]
     no_underscores    = [2020, 2021, 12345678]
@@ -239,7 +239,7 @@ test('groups the digits of integers added to many arrays in a single patch', () 
     with_a_string     = [1_000, "x", 12_345_678]
     with_a_float      = [1_000, 2.5, 12_345_678]
     with_hexadecimal  = [0xff_ff, 1_000, 12345678]
-    only_hexadecimal  = [0x00ff, 0x0100, 512]
+    only_hexadecimal  = [0x00ff, 0x0100, 0x0200]
 
     [nested]
     inner_array       = [[1_000, 12_345_678], [2_000]]

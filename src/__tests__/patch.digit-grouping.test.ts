@@ -214,6 +214,30 @@ describe('integers added to an array', () => {
     expectArray(existing, value, expected);
   });
 
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['the radix prefix', '[0xff, 0x10]', [255, 16, 32], '[0xff, 0x10, 0x20]'],
+    ['the digit case', '[0x10, 0xAB]', [16, 171, 205], '[0x10, 0xAB, 0xCD]'],
+    ['the leading zeros', '[0b0001, 0b1000]', [1, 8, 2], '[0b0001, 0b1000, 0b0010]'],
+    ['the grouping of prefixed integers', '[0x00ff_0000]', [0xff0000, 1], '[0x00ff_0000, 0x0000_0001]'],
+    ['the prefix in a nested array', '[[0o755], [0o644]]', [[0o755], [0o644], [0o600]], '[[0o755], [0o644], [0o600]]'],
+    ['the plus sign', '[+1, -2]', [1, -2, 3, -4, 0], '[+1, -2, +3, -4, 0]'],
+  ])('keep %s shared by the other elements', (_label, existing, value, expected) => {
+    expectArray(existing, value, expected);
+  });
+
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['the radixes differ', '[0xff, 0b11]', [255, 3, 32], '[0xff, 0b11, 32]'],
+    ['the new integer is negative', '[0xff, 0x10]', [255, 16, -32], '[0xff, 0x10, -32]'],
+    ['only some positive integers have a plus sign', '[+1, 2]', [1, 2, 3], '[+1, 2, 3]'],
+    ['no integer is positive', '[-1, 0]', [-1, 0, 3], '[-1, 0, 3]'],
+  ])('are written as plain decimals when %s', (_label, existing, value, expected) => {
+    expectArray(existing, value, expected);
+  });
+
+  test('are not padded when the leading zeros show no fixed width', () => {
+    expectArray('[0x00ff, 0x1]', [255, 1, 2], '[0x00ff, 0x1, 0x2]');
+  });
+
   test('use the integerGrouping option when the array is grouped', () => {
     const format = { integerGrouping: [3, 2] };
     expectArray('[99_999]', [99999, 100000], '[99_999, 1_00_000]', format);
