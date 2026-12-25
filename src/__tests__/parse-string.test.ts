@@ -1,4 +1,6 @@
+import dedent from 'dedent';
 import { parseString } from '../parse-string';
+import { parse } from '../';
 
 const double_quoted = `"a._#\\"\\t\\"\\u1234"`;
 const single_quoted = `'a._#\\"\\t\\"\\u1234'`;
@@ -105,4 +107,68 @@ test('should still accept a valid astral character via an 8-digit unicode escape
 
 test('should still reject an out-of-range 8-digit unicode escape', () => {
   expect(() => parseString('"\\U00110000"')).toThrow();
+});
+
+// By default, the dedent tag removes backslashes placed at the end of a line.
+// Disable its escape handling so that the TOML below is used exactly as written.
+const dedentRaw = dedent.withOptions({ escapeSpecialCharacters: false });
+
+// A multiline basic string may end with one or two content quotes right before its closing
+// delimiter. Those quotes must be kept when they directly follow a line-ending backslash.
+// See https://github.com/squirrelchat/smol-toml/pull/79
+describe('closing quotes after a line-ending backslash', () => {
+  const testCases = [
+    {
+      description: 'one content quote at the end',
+      rawString: dedentRaw`
+        """one quote\
+        """"
+      `,
+      expectedValue: 'one quote"',
+    },
+    {
+      description: 'two content quotes at the end',
+      rawString: dedentRaw`
+        """two quotes\
+        """""
+      `,
+      expectedValue: 'two quotes""',
+    },
+    {
+      description: 'CRLF, a blank line and indentation',
+      rawString: [
+        '"""one quote\\',
+        '',
+        '   """"',
+      ].join('\r\n'),
+      expectedValue: 'one quote"',
+    },
+    {
+      description: 'a content quote as the entire value',
+      rawString: dedentRaw`
+        """\
+        """"
+      `,
+      expectedValue: '"',
+    },
+    {
+      description: 'no content quote at the end',
+      rawString: dedentRaw`
+        """no quote\
+        """
+      `,
+      expectedValue: 'no quote',
+    },
+  ];
+
+  test.each(testCases)('parseString should handle $description', ({ rawString, expectedValue }) => {
+    expect(parseString(rawString)).toBe(expectedValue);
+  });
+
+  // Parsing a whole document also covers the tokenizer, which locates the closing delimiter.
+  test.each(testCases)('parse should handle $description', ({ rawString, expectedValue }) => {
+    const toml = `text = ${rawString}\nnext_key = 1`;
+
+    expect(parse(toml)).toEqual({ text: expectedValue, next_key: 1 });
+  });
 });
