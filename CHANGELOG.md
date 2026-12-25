@@ -32,6 +32,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): stop adding zeros that the value does not need when editing a number in exponent notation (`1e10` -> `2e100` instead of `2.0e100`). ([#362])
 - Patching (lite): stop counting underscores as decimals when editing a number in exponent notation (`1.0_0e3` -> `2.00e3` instead of `2.000e3`). ([#362])
 - Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`). ([#362])
+- Patching (full): write `-nan` when a signed NaN is replaced by a negative one (`+nan` -> `-nan`). ([#362])
 
 ## [3.3.6] - 2026-12-14
 
