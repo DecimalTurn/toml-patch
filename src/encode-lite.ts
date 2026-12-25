@@ -138,7 +138,8 @@ function encodeFloat(value: number, existingRaw?: string): string {
 function encodeExponentFloat(value: number, existingRaw: string): string {
   const mantissaRaw = existingRaw.slice(0, existingRaw.search(/[eE]/));
   const dotIndex = mantissaRaw.indexOf('.');
-  const fraction = dotIndex === -1 ? '' : mantissaRaw.slice(dotIndex + 1);
+  // Digit separators are not decimal places.
+  const fraction = dotIndex === -1 ? '' : mantissaRaw.slice(dotIndex + 1).replace(/_/g, '');
   const isRound = !/[1-9]/.test(fraction);
   const valueIsIntegral = Number.isInteger(value) && !Object.is(value, -0);
 

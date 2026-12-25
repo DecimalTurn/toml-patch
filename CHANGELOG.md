@@ -26,6 +26,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): write integers added to an array with the radix prefix or plus sign that its other integers share (`[0x00ff]` -> `[0x00ff, 0x0100]`).
 - Patching (full+lite): write the exact value when editing a number in exponent notation. Some values with 16 significant digits were off by one in the last digit.
 - Patching (full+lite): editing a float written with more than 100 decimals no longer throws a `RangeError`.
+- Patching (lite): stop counting underscores as decimals when editing a number in exponent notation (`1.0_0e3` -> `2.00e3` instead of `2.000e3`).
 - Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`).
 
 ## [3.3.6] - 2026-12-14

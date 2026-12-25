@@ -302,7 +302,7 @@ describe('edits', () => {
   });
 
   // Lite does not preserve digit separators, but it must not count them as decimal places in a mantissa.
-  test.fails('does not count digit separators as decimal places in a mantissa', () => {
+  test('does not count digit separators as decimal places in a mantissa', () => {
     const existing = 'rate = 1.0_0e3\n';
     const updated = { rate: 2000 };
     const result = patch(existing, updated);
