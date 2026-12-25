@@ -26,6 +26,7 @@ test('groups the digits of many edited floats in a single patch', () => {
     fill_last_of_three    = 1.23_456_78            # Changed to 1.23456789 => 1.23_456_789
     mixed_short_last      = 1.234_56_7             # Changed to 2.34567891 => 2.345_67_89_1
     mixed_fewer           = 1.23_456_78            # Changed to 2.345 => 2.34_5
+    mixed_long_first      = 1.2345_678_91          # Changed to 2.34567891234 => 2.3456_789_123_4
 
     [integer_part]
     price                 = 1_234.56               # Changed to 12345.67 => 12_345.67
@@ -80,6 +81,7 @@ test('groups the digits of many edited floats in a single patch', () => {
       fill_last_of_three: 1.23456789,
       mixed_short_last: 2.34567891,
       mixed_fewer: 2.345,
+      mixed_long_first: 2.34567891234,
     },
     integer_part: {
       price: 12345.67,
@@ -137,6 +139,7 @@ test('groups the digits of many edited floats in a single patch', () => {
     fill_last_of_three    = 1.23_456_789
     mixed_short_last      = 2.345_67_89_1
     mixed_fewer           = 2.34_5
+    mixed_long_first      = 2.3456_789_123_4
 
     [integer_part]
     price                 = 12_345.67
