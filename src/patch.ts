@@ -1301,7 +1301,9 @@ function preserveFormatting(
           : replacementDecimals;
         newRaw = renderExponentNotation(value, minDecimals, uppercaseExponent);
       } else if (valueIsIntegral && isRound) {
-        newRaw = value.toFixed(Math.max(fractionLength, replacementDecimals));
+        const whole = value.toFixed(0);
+        // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
+        newRaw = whole.includes('e') ? whole : padDecimals(whole, Math.max(fractionLength, replacementDecimals));
       }
 
       if (newRaw !== undefined) {

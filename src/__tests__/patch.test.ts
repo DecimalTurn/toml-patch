@@ -13708,6 +13708,16 @@ describe('Format preservation for numbers', () => {
   });
 });
 
+test('edits a float with more than 100 decimals', () => {
+  const zeros = '0'.repeat(101);
+
+  expect(patch(`rate = 1.${zeros}\n`, { rate: 2 })).toBe(`rate = 2.${zeros}\n`);
+});
+
+test('writes a round float as an exponent once the value reaches 1e21', () => {
+  expect(patch('rate = 1.00\n', { rate: 1e21 })).toBe('rate = 1e+21\n');
+});
+
 describe('escape sequence case', () => {
   test('escapeSequenceUpperCase: false emits lowercase escape sequences', () => {
     const existing = 'msg = "hello"\n';
