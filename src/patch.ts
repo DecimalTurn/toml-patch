@@ -1156,28 +1156,54 @@ function renderIntegerLike(
   return sign + (sizes ? groupIntegerDigits(digits, sizes) : digits);
 }
 
-/**
- * Groups the digits of an integer added to an array when the integers already
- * there all follow one grouping, so `[1_000, 2_000]` gains `3_000`.
- */
-function groupAddedArrayInteger(array: InlineArray, added: InlineItem, integerGrouping: IntegerGrouping): void {
-  const integer = added.item;
-  if (!isIntegerNode(integer)) return;
+/** Collects the integers of an array, including the ones in nested arrays. */
+function integersInArray(array: InlineArray): IntegerNode[] {
+  return array.items.flatMap(({ item }) =>
+    isInlineArray(item) ? integersInArray(item) : isIntegerNode(item) ? [item] : []
+  );
+}
 
-  const siblings = array.items.map(({ item }) => item).filter(isIntegerNode);
+/**
+ * Groups the digits of the integers added to an array when the ones already
+ * there all follow one grouping, so `[1_000, 2_000]` gains `3_000` and
+ * `[[1_000], [2_000]]` gains `[3_000]`.
+ */
+function groupIntegersAddedToArray(array: InlineArray, added: InlineItem, integerGrouping: IntegerGrouping): void {
+  const siblings = integersInArray(array);
   // A prefixed integer shows no pattern for a decimal one to follow.
   if (siblings.some(({ raw }) => integerRadixOf(raw))) return;
 
   const sizes = sharedIntegerGrouping(siblings.map(({ raw }) => raw.replace(/^[+-]/, '')), integerGrouping);
-  if (!sizes) return;
+  if (sizes) groupIntegersInItem(added, sizes);
+}
 
-  const [, sign, digits] = integer.raw.match(/^([+-]?)(.*)$/)!;
-  const raw = sign + groupIntegerDigits(digits, sizes);
-  const widthDelta = raw.length - integer.raw.length;
-  integer.raw = raw;
-  integer.loc.end.column += widthDelta;
-  // The item can share its location object with the integer it wraps.
-  if (added.loc.end !== integer.loc.end) added.loc.end.column += widthDelta;
+/** Groups the integers of an array item and returns how much its last line widened. */
+function groupIntegersInItem(added: InlineItem, sizes: readonly number[]): number {
+  const value = added.item;
+  let widthDelta = 0;
+
+  if (isIntegerNode(value)) {
+    const [, sign, digits] = value.raw.match(/^([+-]?)(.*)$/)!;
+    const raw = sign + groupIntegerDigits(digits, sizes);
+    widthDelta = raw.length - value.raw.length;
+    value.raw = raw;
+  } else if (isInlineArray(value)) {
+    let line = value.loc.start.line;
+    for (const nested of value.items) {
+      // Only what follows on the same line has to make room for the separators.
+      if (nested.loc.start.line !== line) widthDelta = 0;
+      shiftNode(nested, { lines: 0, columns: widthDelta }, { first_line_only: true });
+      const nestedDelta = groupIntegersInItem(nested, sizes);
+      widthDelta = nested.loc.end.line === nested.loc.start.line ? widthDelta + nestedDelta : nestedDelta;
+      line = nested.loc.end.line;
+    }
+    if (value.loc.end.line !== line) widthDelta = 0;
+  }
+
+  value.loc.end.column += widthDelta;
+  // The item can share its location object with the value it wraps.
+  if (added.loc.end !== value.loc.end) added.loc.end.column += widthDelta;
+  return widthDelta;
 }
 
 /**
@@ -2354,7 +2380,7 @@ function applyChanges(
       }
 
       if (isInlineArray(parent)) {
-        if (isInlineItem(child)) groupAddedArrayInteger(parent, child, format.integerGrouping);
+        if (isInlineItem(child)) groupIntegersAddedToArray(parent, child, format.integerGrouping);
 
         const rowNode = tryFindByPath(original, parent_path);
         const rowContainer = tryFindByPath(original, parent_path.slice(0, -1));
