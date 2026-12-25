@@ -24,6 +24,29 @@ export function inferIntegerGrouping(digits: string): number[] | undefined {
   return sizes;
 }
 
+/**
+ * Finds the grouping shared by the decimal integers of an array, given their
+ * digits (no sign). Returns undefined when none has a separator or when they
+ * do not all follow one pattern, as in `[1_000, 2000]` or `[1_0000, 1_000]`.
+ * An integer too short to need a separator fits any pattern.
+ */
+export function sharedIntegerGrouping(
+  literals: readonly string[],
+  integerGrouping: IntegerGrouping
+): readonly number[] | undefined {
+  const grouped = literals.filter(digits => digits.includes('_'));
+  if (grouped.length === 0) return undefined;
+
+  // The longest literal shows the most groups: `1_00_000` settles what `1_000` leaves open.
+  const longest = grouped.reduce((a, b) => (b.length > a.length ? b : a));
+  const sizes = integerGrouping === 'auto' ? inferIntegerGrouping(longest)! : integerGrouping;
+  // Requested sizes replace the ones in the source, so only a missing separator counts against them.
+  const toCheck = integerGrouping === 'auto' ? literals : literals.filter(digits => !digits.includes('_'));
+  return toCheck.every(digits => groupIntegerDigits(digits.replace(/_/g, ''), sizes) === digits)
+    ? sizes
+    : undefined;
+}
+
 /** Inserts separators into integer digits, counting groups from the right. */
 export function groupIntegerDigits(digits: string, sizes: readonly number[]): string {
   const groups: string[] = [];

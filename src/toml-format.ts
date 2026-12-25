@@ -702,7 +702,8 @@ export class TomlFormat {
    *
    * `'auto'` infers the grouping from the integer being replaced. An array lists the group sizes
    * from the right and repeats the last one, which settles the cases a short integer leaves
-   * ambiguous. Integers written without underscores stay that way, and prefixed integers
+   * ambiguous. Integers added to an array are grouped when the other ones there all are. Any
+   * other integer written without underscores stays that way, and prefixed integers
    * (`0x`, `0o`, `0b`) always use `'auto'`. `stringify()` does not use this option.
    *
    * Not auto-detectable from the whole document. The caller must set it explicitly.

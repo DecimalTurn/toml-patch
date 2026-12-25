@@ -22,6 +22,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): preserve underscore grouping and radix prefixes when editing integers inside an array.
 - Patching (full): keep the leading zeros of fixed-width hexadecimal, octal and binary integers (`0x00ff` -> `0x00fe`).
 - Patching (full): keep an explicit plus sign when an edited integer stays positive (`+1_000` -> `+2_000`).
+- Patching (full): group the digits of an integer added to an array when its other integers all use the same underscore grouping.
 
 ## [3.3.6] - 2026-12-14
 

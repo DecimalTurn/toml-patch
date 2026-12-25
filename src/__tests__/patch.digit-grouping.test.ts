@@ -185,6 +185,63 @@ describe('integers edited inside an array', () => {
   });
 });
 
+describe('integers added to an array', () => {
+  const expectArray = (existing: string, value: unknown[], expected: string, format?: Partial<TomlFormat>) => {
+    const result = patch(`amounts = ${existing}\n`, { amounts: value }, format);
+    expect(result).toEqual(`amounts = ${expected}\n`);
+    expect(parse(result)).toEqual({ amounts: value });
+  };
+
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['at the end', '[1_000, 2_000]', [1000, 2000, 3000000], '[1_000, 2_000, 3_000_000]'],
+    ['at the start', '[1_000, 2_000]', [-9000, 1000, 2000], '[-9_000, 1_000, 2_000]'],
+    ['in the middle', '[1_000, 2_000]', [1000, 5000, 2000], '[1_000, 5_000, 2_000]'],
+    ['with lakhs', '[1_00_000, 2_00_000]', [100000, 200000, 1234567], '[1_00_000, 2_00_000, 12_34_567]'],
+    ['with a trailing comma', '[1_000, 2_000,]', [1000, 2000, 3000], '[1_000, 2_000, 3_000,]'],
+    ['next to an integer too short to be grouped', '[500, 1_000]', [500, 1000, 2000], '[500, 1_000, 2_000]'],
+    ['when the longest integer settles the pattern', '[1_000, 1_00_000]', [1000, 100000, 2000000], '[1_000, 1_00_000, 20_00_000]'],
+    ['next to values that are not integers', '[1_000, "x"]', [1000, 'x', 3000], '[1_000, "x", 3_000]'],
+  ])('follow the grouping of the other elements %s', (_label, existing, value, expected) => {
+    expectArray(existing, value, expected);
+  });
+
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['no element is grouped', '[2020, 2021]', [2020, 2021, 2022], '[2020, 2021, 2022]'],
+    ['only some elements are grouped', '[1000, 2_000]', [1000, 2000, 3000], '[1000, 2_000, 3000]'],
+    ['the elements use different groupings', '[1_000_000, 1_00_000]', [1000000, 100000, 2000000], '[1_000_000, 1_00_000, 2000000]'],
+    ['an element has a radix prefix', '[0xff_ff, 1_000]', [65535, 1000, 2000], '[0xff_ff, 1_000, 2000]'],
+  ])('stay ungrouped when %s', (_label, existing, value, expected) => {
+    expectArray(existing, value, expected);
+  });
+
+  test('use the integerGrouping option when the array is grouped', () => {
+    const format = { integerGrouping: [3, 2] };
+    expectArray('[99_999]', [99999, 100000], '[99_999, 1_00_000]', format);
+    expectArray('[1_000_000, 1_00_000]', [1000000, 100000, 2000000], '[1_000_000, 1_00_000, 20_00_000]', format);
+    expectArray('[2020, 2021]', [2020, 2021, 2022], '[2020, 2021, 2022]', format);
+  });
+
+  test('keep the layout and comments of a multiline array', () => {
+    const existing = dedent`
+      amounts = [
+        1_000, # first
+        2_000, # second
+      ]
+      next = 1
+    ` + '\n';
+
+    expect(patch(existing, { amounts: [1000, 2000, 3000, 4000000], next: 1 })).toEqual(dedent`
+      amounts = [
+        1_000, # first
+        2_000, # second
+        3_000,
+        4_000_000,
+      ]
+      next = 1
+    ` + '\n');
+  });
+});
+
 describe('integers edited in different document structures', () => {
   test.each<[label: string, existing: string, updated: any, expected: string]>([
     ['a table', '[bank]\nbalance = 1_00_000 # INR\n', { bank: { balance: 1234567 } },
