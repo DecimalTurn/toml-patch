@@ -28,6 +28,14 @@ test('isNegativeNan recognises the sign bit of a NaN', () => {
   expect(isNegativeNan(-Infinity)).toBe(false);
 });
 
+test.each([
+  ['reading = +nan\n', { reading: NEGATIVE_NAN }, 'reading = -nan\n'],
+  ['readings = [+nan, 1.5]\n', { readings: [NEGATIVE_NAN, 1.5] }, 'readings = [-nan, 1.5]\n'],
+  ['readings = [-nan, 1.5]\n', { readings: [NaN, 1.5] }, 'readings = [+nan, 1.5]\n'],
+])('patches the sign of a NaN in %j', (existing, updated, expected) => {
+  expect(patch(existing, updated)).toBe(expected);
+});
+
 test('the stable form keeps the sign of a NaN apart', () => {
   expect(stableStringify(NEGATIVE_NAN)).not.toBe(stableStringify(NaN));
 });

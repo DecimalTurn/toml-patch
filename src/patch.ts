@@ -1402,7 +1402,7 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
       && Number.isNaN(existing.value) && Number.isNaN(replacement.value)) {
     const existingFloat = existing as FloatNode;
     const replacementFloat = replacement as FloatNode;
-    if (existingFloat.nanSign) {
+    if (existingFloat.nanSign && !isNegativeNan(replacementFloat.value)) {
       // Existing had a sign (+ or -), replacement has none (canonical NaN).
       // Preserve the signed style: always use '+' for positive/unsigned.
       replacementFloat.nanSign = '+';
