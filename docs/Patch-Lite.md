@@ -198,7 +198,7 @@ characters and DEL become `\uXXXX`, and an embedded `"""` is protected as `""\"`
 basic string, newlines stay literal.
 
 **Numbers.** Radix prefixes are kept (`0xff` stays hexadecimal, with the digit case of the source),
-and exponent notation is kept, including whether the source wrote `e` or `E`. Two things are not
+and exponent notation is kept, including whether the source wrote `e` or `E`. The following are not
 kept:
 
 - **Underscore digit grouping.** `a = 1_000_000` edited to `2000000` comes back as `2000000`; the
@@ -207,6 +207,8 @@ kept:
   `a = 2.345_678e1_01`.
 - **A radix prefix for a negative value.** TOML prefixed integers cannot carry a sign, so a `0xff`
   source edited to a negative number falls back to decimal (`-5`). The full `patch()` does the same.
+- **Leading zeros.** `a = 0x00ff` edited to `254` comes back as `0xfe`; the full `patch()` keeps the
+  width and returns `0x00fe`.
 
 ### 4. Escape sequences are always uppercase
 

@@ -1123,7 +1123,7 @@ function integerRadixOf(raw: string): { radix: number; prefix: string } | undefi
 }
 
 /**
- * Renders an integer in the style of an existing integer literal (radix, digit case, grouping).
+ * Renders an integer in the style of an existing integer literal (radix, digit case, zero padding, grouping).
  * Returns undefined when the default decimal rendering already applies.
  */
 function renderIntegerLike(
@@ -1145,6 +1145,9 @@ function renderIntegerLike(
     const uppercaseHex = radixInfo.radix === 16 && /[A-F]/.test(existingRaw);
     let digits = value.toString(radixInfo.radix);
     if (uppercaseHex) digits = digits.toUpperCase();
+    // A leading zero shows that the literal is written with a fixed width.
+    const existingPlainDigits = existingDigits.replace(/_/g, '');
+    if (existingPlainDigits.startsWith('0')) digits = digits.padStart(existingPlainDigits.length, '0');
     return radixInfo.prefix + (inferredGrouping ? groupIntegerDigits(digits, inferredGrouping) : digits);
   }
 

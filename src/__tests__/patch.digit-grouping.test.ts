@@ -208,6 +208,29 @@ describe('integers edited in different document structures', () => {
   });
 });
 
+describe('zero-padded prefixed integers', () => {
+  test.each<IntegerEdit>([
+    ['0x00ff_0000', 0xfe0000, '0x00fe_0000'],
+    ['0x00FF', 0xab, '0x00AB'],
+    ['0b0000_0001', 2, '0b0000_0010'],
+    ['0o0755', 0o644, '0o0644'],
+    ['0x0000', 1, '0x0001'],
+    ['0x00ff', 0, '0x0000'],
+  ])('%s -> %s keeps its width', (existing, value, expected) => {
+    expectIntegerEdit([existing, value, expected]);
+  });
+
+  test('grows past the padded width when the value needs more digits', () => {
+    expectIntegerEdit(['0x00ff', 0x12345, '0x12345']);
+    expectIntegerEdit(['0x00_ff', 0x12345, '0x1_23_45']);
+  });
+
+  test('does not pad an integer written without leading zeros', () => {
+    expectIntegerEdit(['0xffff', 1, '0x1']);
+    expectIntegerEdit(['0x0', 16, '0x10']);
+  });
+});
+
 describe('integerGrouping option', () => {
   const thousands = { integerGrouping: [3] };
   const lakhs = { integerGrouping: [3, 2] };
