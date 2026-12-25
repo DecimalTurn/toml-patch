@@ -43,7 +43,7 @@ describe.each(implementations)('Number format preservation (%s patch)', (_label,
     ` + '\n');
   });
 
-  test.fails('Preserves the last significant digit when writing a safe integer in exponent notation', () => {
+  test('Preserves the last significant digit when writing a safe integer in exponent notation', () => {
     const src = 'distance = 1E15 # metres\n';
     const obj = { distance: 8_000_000_000_000_001 };
     const result = patch(src, obj);
@@ -52,7 +52,7 @@ describe.each(implementations)('Number format preservation (%s patch)', (_label,
     expect(parse(result)).toEqual(obj);
   });
 
-  test.fails('Edits an exponent float with more than 100 fractional digits', () => {
+  test('Edits an exponent float with more than 100 fractional digits', () => {
     const zeros = '0'.repeat(101);
     const src = `rate = 1.${zeros}e3\n`;
     const obj = { rate: 2000 };

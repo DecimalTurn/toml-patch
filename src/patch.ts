@@ -40,7 +40,7 @@ import {
 import diff, { Change, ChangeType, Move, isAdd, isEdit, isRemove, isMove, isRename } from './diff';
 import findByPath, { tryFindByPath, findParent, Path } from './find-by-path';
 import { groupIntegerDigits, inferIntegerGrouping, IntegerGrouping, sharedIntegerGrouping } from './digit-grouping';
-import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan } from './utils';
+import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan, padDecimals } from './utils';
 import { insert, replace, remove, applyWrites, applyBracketSpacing, hasInlineContainerNeedingTighten, deleteInlineContainerNeedingTighten, shiftNode, recalcContainerEnd, addExitOffset, markDirty, getPendingEnterOffsets, getExitOffsets, setRootIndentWidth, setInlineIndentColumn, perLine } from './writer';
 import { removeMember, moveInlineElement, findHostContainer, resolveGroups } from './comment-ownership';
 import { applyKeyOrderMoves } from './update-order';
@@ -1107,11 +1107,7 @@ function decimalPlacesOfRaw(raw: string): number {
 /** Renders a value in TOML exponent notation (e.g. `1.0e11`) with at least `minimumDecimals` decimals. */
 function renderExponentNotation(value: number, minimumDecimals: number, uppercaseExponent = false): string {
   const [mantissa, exponent] = value.toExponential().split(/[eE]/);
-  const decimals = Math.max(minimumDecimals, decimalPlacesOfRaw(mantissa));
-  const renderedMantissa = decimals > 0
-    ? Number(mantissa).toFixed(decimals)
-    : String(Number(mantissa));
-  return `${renderedMantissa}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
+  return `${padDecimals(mantissa, minimumDecimals)}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
 }
 
 /** Detects the radix and prefix of a prefixed integer literal (`0x`/`0o`/`0b`). */
