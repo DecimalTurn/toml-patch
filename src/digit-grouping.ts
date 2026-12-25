@@ -24,6 +24,21 @@ export function inferIntegerGrouping(digits: string): number[] | undefined {
   return sizes;
 }
 
+/** Reverses digits, so a fraction can use the integer functions with the decimal point as its origin. */
+function mirrorDigits(digits: string): string {
+  return digits.split('').reverse().join('');
+}
+
+/** Infers group sizes from fractional digits, counted from the decimal point. */
+export function inferFractionGrouping(digits: string): number[] | undefined {
+  return inferIntegerGrouping(mirrorDigits(digits));
+}
+
+/** Inserts separators into fractional digits, counting groups from the decimal point. */
+export function groupFractionDigits(digits: string, sizes: readonly number[]): string {
+  return mirrorDigits(groupIntegerDigits(mirrorDigits(digits), sizes));
+}
+
 /**
  * Finds the grouping shared by the decimal integers of an array, given their
  * digits (no sign). Returns undefined when none has a separator or when they

@@ -24,6 +24,8 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): keep an explicit plus sign when an edited integer stays positive (`+1_000` -> `+2_000`).
 - Patching (full): group the digits of integers added to an array, including in nested arrays, when its other integers all use the same underscore grouping.
 - Patching (full): write integers added to an array with the radix prefix or plus sign that its other integers share (`[0x00ff]` -> `[0x00ff, 0x0100]`).
+- Patching (full): preserve underscore grouping in the integer part, decimals and exponent of edited floats (`1_234.567_8` -> `12_345.678_912`).
+- Patching (full): keep an explicit plus sign on edited floats and their exponents (`1e+10` -> `2e+11`).
 - Patching (full+lite): write the exact value when editing a number in exponent notation. Some values with 16 significant digits were off by one in the last digit.
 - Patching (full+lite): editing a float written with more than 100 decimals no longer throws a `RangeError`.
 - Patching (full): stop adding zeros that the value does not need when editing a number in exponent notation (`1e10` -> `2e100` instead of `2.0e100`).

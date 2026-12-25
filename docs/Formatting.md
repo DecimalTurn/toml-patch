@@ -493,7 +493,7 @@ format.escapeSequenceUpperCase = false; // \u007f
 
 - **Type:** `'auto' | readonly number[]`
 - **Default:** `'auto'`
-- **Description:** How `patch()` groups the digits of an edited decimal integer that already uses underscores.
+- **Description:** How `patch()` groups the digits of an edited decimal integer, or the integer part of an edited float, that already uses underscores.
 
 With `'auto'`, the grouping is inferred from the integer being replaced. Group sizes are read from the right, the last one repeats and a short leftmost group is filled before another underscore is added: `1_00_000` edited to `12345678` becomes `1_23_45_678`.
 
@@ -507,7 +507,7 @@ patch('a = 9_9999\n', { a: 123456789 }, { integerGrouping: [4] }); // a = 1_2345
 
 An integer added to an array follows the other decimal integers there when they all share one grouping: adding `300000` to `[1_00_000, 2_00_000]` writes `3_00_000`. The same goes for the integers of a nested array: adding `[3000]` to `[[1_000], [2_000]]` writes `[3_000]`. If only some of the integers that are long enough use underscores, or if their groupings differ, the new one is written without underscores. When `integerGrouping` is set, its sizes are used instead and only a missing underscore counts as a difference. Added integers also take the radix prefix (`0x`, `0o`, `0b`) when all the others share one, and a plus sign when all the positive ones have it.
 
-Apart from that, the option only affects edited integers that already contain an underscore, so `port = 8080` never gains one. For the same reason, `1_000` edited to `999` and later to `1000` stays `1000`. Hexadecimal, octal and binary integers always use `'auto'`. `stringify()` and the lite distribution do not use this option.
+Apart from that, the option only affects edited integers that already contain an underscore, so `port = 8080` never gains one. For the same reason, `1_000` edited to `999` and later to `1000` stays `1000`. Hexadecimal, octal and binary integers always use `'auto'`, and so do the decimals and exponent of a float. Decimals are grouped from the decimal point, so `1.234_567` edited to `2.34567891` becomes `2.345_678_91`. `stringify()` and the lite distribution do not use this option.
 
 ## Auto-detection and patching
 

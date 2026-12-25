@@ -385,8 +385,33 @@ describe('integerGrouping option', () => {
   });
 });
 
+describe('signs and integer part of floats', () => {
+  test.each<[existing: string, value: number, expected: string]>([
+    ['+1.5', 2.5, '+2.5'],
+    ['+1.5', -2.5, '-2.5'],
+    ['+1.0', 0, '0.0'],
+    ['1e+10', 2e11, '2e+11'],
+    ['1e+10', 2e-11, '2e-11'],
+    ['+1.0E+1_0', 2e11, '+2.0E+1_1'],
+    ['+inf', 2.5, '2.5'],
+    ['1_000.5', Infinity, 'inf'],
+    ['1_000.0', 1e21, '1e+21'],
+  ])('%s -> %d', (existing, value, expected) => {
+    const result = patch(`rate = ${existing}\n`, { rate: value });
+    expect(result).toBe(`rate = ${expected}\n`);
+    expect(parse(result)).toEqual({ rate: value });
+  });
+
+  test('uses the integerGrouping option for the integer part only', () => {
+    const format = { integerGrouping: [3, 2] };
+    expect(patch('a = 99_999.5\n', { a: 100000.5 }, format)).toBe('a = 1_00_000.5\n');
+    expect(patch('a = 99_999.123_456\n', { a: 100000.1234567 }, format)).toBe('a = 1_00_000.123_456_7\n');
+    expect(patch('a = 1000.5\n', { a: 100000.5 }, format)).toBe('a = 100000.5\n');
+  });
+});
+
 describe('fraction and exponent digit grouping', () => {
-  test.fails('preserve underscore pattern for exponent when replaced by another exponent', () => {
+  test('preserve underscore pattern for exponent when replaced by another exponent', () => {
     const existing = 'rate = 1.01e1_0\n';
     const updated = { rate: 1.01e1_1 };
     const result = patch(existing, updated);
@@ -395,7 +420,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(parse(result)).toEqual(updated);
   });
 
-  test.fails('preserve underscore pattern for exponent even if replaced by integer', () => {
+  test('preserve underscore pattern for exponent even if replaced by integer', () => {
     const existing = 'rate = 1.01e1_0\n';
     const updated = { rate: 202000000000 };
     const result = patch(existing, updated);
@@ -404,7 +429,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(parse(result)).toEqual(updated);
   });
 
-  test.fails('Preserves underscore grouping after the decimal point', () => {
+  test('Preserves underscore grouping after the decimal point', () => {
     const src = 'a = 1.234_567\n';
     const obj = parse(src) as any;
     obj.a = 2.345678;
@@ -414,7 +439,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(result).toEqual('a = 2.345_678\n');
   });
 
-  test.fails('Preserves fractional and exponent underscore grouping in scientific notation', () => {
+  test('Preserves fractional and exponent underscore grouping in scientific notation', () => {
     const src = 'a = 1.234_567e1_00\n';
     const obj = parse(src) as any;
     obj.a = 2.345678e101;
@@ -428,7 +453,7 @@ describe('fraction and exponent digit grouping', () => {
   // Our default assumption, is that it is a regular pattern: underscores appear every n digits.
   // If we can't reject that assumption (in the case where there is only one underscore), we insert a
   // underscore every n digits. We do so even if the number of digits is not divisible by n.
-  test.fails('Extends fractional grouping when an exponent float gains digits', () => {
+  test('Extends fractional grouping when an exponent float gains digits', () => {
     const src = 'a = 1.234_567e1_00\n';
     const obj = parse(src) as any;
     obj.a = 2.34567891e101;
@@ -439,7 +464,7 @@ describe('fraction and exponent digit grouping', () => {
   });
 
   // Even if the last group of digits is shorter than the others, we still consider that it's a regular pattern and try to preserve it.
-  test.fails('Preserves fractional and exponent underscore grouping even if last group is shorter for longer fractional part', () => {
+  test('Preserves fractional and exponent underscore grouping even if last group is shorter for longer fractional part', () => {
     const src = 'a = 1.234_567_89e1_00\n';
     const obj = parse(src) as any;
     obj.a = 2.34567891e101;
@@ -449,11 +474,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(result).toEqual('a = 2.345_678_91e1_01\n');
   });
 
-  // When the fractional part has an irregular underscore grouping, we try to preserve the existing pattern as much as possible.
-  // But we consider the longest concrete group size as the one we use if the number of digits increase and we have to insert more underscores.
-  // Eg. 'a = 1.23_4e1_00' becomes 'a = 1.23_45e1_00' if we add a digit to the fractional part.
-  // a = 1.23_456_78e1_00 becomes a = 1.23_456_789e1_00 if we add a digit to the fractional part.
-  test.fails('Fills a short last fractional group before adding a separator', () => {
+  test('Fills a short last fractional group before adding a separator', () => {
     const src = 'a = 1.23_4e1_00\n';
     const obj = parse(src) as any;
     obj.a = 1.23_45e1_00;
@@ -463,7 +484,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(result).toEqual('a = 1.23_45e1_00\n');
   });
 
-  test.fails('Preserves irregular fractional grouping when digits are added', () => {
+  test('Preserves irregular fractional grouping when digits are added', () => {
     const src = 'a = 1.23_456_78e1_00\n';
     const obj = parse(src) as any;
     obj.a = 1.23_456_789e1_00;
@@ -473,7 +494,7 @@ describe('fraction and exponent digit grouping', () => {
     expect(result).toEqual('a = 1.23_456_789e1_00\n');
   });
 
-  test.fails('Preserves fractional underscore grouping when an exponent float becomes a whole number', () => {
+  test('Preserves fractional underscore grouping when an exponent float becomes a whole number', () => {
     const src = 'a = 1.0_0e3\n';
     const obj = parse(src) as any;
     obj.a = 2000;

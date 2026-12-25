@@ -39,7 +39,14 @@ import {
 } from './cst';
 import diff, { Change, ChangeType, Move, isAdd, isEdit, isRemove, isMove, isRename } from './diff';
 import findByPath, { tryFindByPath, findParent, Path } from './find-by-path';
-import { groupIntegerDigits, inferIntegerGrouping, IntegerGrouping, sharedIntegerGrouping } from './digit-grouping';
+import {
+  groupFractionDigits,
+  groupIntegerDigits,
+  inferFractionGrouping,
+  inferIntegerGrouping,
+  IntegerGrouping,
+  sharedIntegerGrouping
+} from './digit-grouping';
 import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan, padDecimals } from './utils';
 import { insert, replace, remove, applyWrites, applyBracketSpacing, hasInlineContainerNeedingTighten, deleteInlineContainerNeedingTighten, shiftNode, recalcContainerEnd, addExitOffset, markDirty, getPendingEnterOffsets, getExitOffsets, setRootIndentWidth, setInlineIndentColumn, perLine } from './writer';
 import { removeMember, moveInlineElement, findHostContainer, resolveGroups } from './comment-ownership';
@@ -1091,7 +1098,8 @@ function analyzeFloatStyle(raw: string): { hasExponent: boolean; fractionLength:
   const fraction = dotIndex === -1 ? '' : mantissa.slice(dotIndex + 1);
   return {
     hasExponent: expIndex !== -1,
-    fractionLength: fraction.length,
+    // Digit separators are not decimal places.
+    fractionLength: fraction.replace(/_/g, '').length,
     isRound: !/[1-9]/.test(fraction),
   };
 }
@@ -1186,6 +1194,52 @@ function sharedIntegerStyle(integers: IntegerNode[], integerGrouping: IntegerGro
     plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
     groupSizes: sharedIntegerGrouping(digits, prefix ? 'auto' : integerGrouping),
   };
+}
+
+/** How a float literal is written, apart from its value and number of decimals. */
+interface FloatStyle {
+  plusSign: boolean;
+  exponentPlusSign: boolean;
+  /** Group sizes of each part, or undefined without separators. */
+  integerSizes?: readonly number[];
+  fractionSizes?: readonly number[];
+  exponentSizes?: readonly number[];
+}
+
+/** Splits a finite float literal into its sign, integer, fraction and exponent parts. */
+function floatPartsOf(raw: string) {
+  const [, sign, integer, fraction = '', marker = '', exponentSign = '', exponent = ''] =
+    raw.match(/^([+-]?)([\d_]+)(?:\.([\d_]+))?(?:([eE])([+-]?)([\d_]+))?$/)!;
+  return { sign, integer, fraction, marker, exponentSign, exponent };
+}
+
+/** Reads the style of an existing finite float literal. */
+function floatStyleOf(raw: string, integerGrouping: IntegerGrouping): FloatStyle {
+  const { sign, integer, fraction, exponentSign, exponent } = floatPartsOf(raw);
+  const inferredGrouping = inferIntegerGrouping(integer);
+  return {
+    plusSign: sign === '+',
+    exponentPlusSign: exponentSign === '+',
+    integerSizes: inferredGrouping && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping,
+    fractionSizes: inferFractionGrouping(fraction),
+    exponentSizes: inferIntegerGrouping(exponent),
+  };
+}
+
+/** Applies a style to a finite float literal written without separators. */
+function styleFloat(raw: string, value: number, style: FloatStyle): string {
+  const parts = floatPartsOf(raw);
+  const group = (digits: string, sizes?: readonly number[]) => sizes ? groupIntegerDigits(digits, sizes) : digits;
+
+  let styled = (value > 0 && style.plusSign ? '+' : parts.sign) + group(parts.integer, style.integerSizes);
+  if (parts.fraction) {
+    styled += '.' + (style.fractionSizes ? groupFractionDigits(parts.fraction, style.fractionSizes) : parts.fraction);
+  }
+  if (parts.marker) {
+    const exponentSign = parts.exponentSign || (style.exponentPlusSign ? '+' : '');
+    styled += parts.marker + exponentSign + group(parts.exponent, style.exponentSizes);
+  }
+  return styled;
 }
 
 /** Collects the integers of an array, including the ones in nested arrays. */
@@ -1345,6 +1399,12 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
         const whole = value.toFixed(0);
         // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
         newRaw = whole.includes('e') ? whole : padDecimals(whole, Math.max(fractionLength, minimumDecimals));
+      }
+
+      // A float that stays a float keeps its signs and digit grouping.
+      if (newRaw === undefined && replacement.type === NodeType.Float) newRaw = replacement.raw;
+      if (newRaw !== undefined && Number.isFinite(value) && Number.isFinite(existingFloat.value)) {
+        newRaw = styleFloat(newRaw, value, floatStyleOf(existingFloat.raw, integerGrouping));
       }
 
       if (newRaw !== undefined) {
