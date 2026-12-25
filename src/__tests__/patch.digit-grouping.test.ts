@@ -266,6 +266,19 @@ describe('integers added to an array', () => {
   });
 });
 
+describe('numbers added to an array that is also edited', () => {
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['every integer gets too short for underscores', '[1_000, 2_000]', [1, 2, 3000], '[1, 2, 3_000]'],
+    ['an integer becomes a string', '[1_000, 2_000]', ['small', 'large', 3000], '["small", "large", 3_000]'],
+    ['round floats get decimals', '[1.0, 2.0]', [1.5, 2.5, 3], '[1.5, 2.5, 3.0]'],
+    ['a nested array changes', '[[1_000], [2_000]]', [[1], [2], [3000]], '[[1], [2], [3_000]]'],
+  ])('keep the original style when %s', (_label, existing, value, expected) => {
+    const result = patch(`sizes = ${existing}\n`, { sizes: value });
+    expect(result).toBe(`sizes = ${expected}\n`);
+    expect(parse(result)).toEqual({ sizes: value });
+  });
+});
+
 describe('floats added to an array', () => {
   test.each<[label: string, existing: string, value: unknown[], expected: string]>([
     ['the decimals of round floats', '[1.0, 2.0]', [1, 2, 3], '[1.0, 2.0, 3.0]'],

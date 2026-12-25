@@ -1281,9 +1281,16 @@ function sharedFloatWriter(floats: FloatNode[], integerGrouping: IntegerGrouping
   };
 }
 
-/** Finds how to write a number added to an array, from the numbers it already holds. */
-function sharedNumberWriter(array: InlineArray, integerGrouping: IntegerGrouping): NumberWriter | undefined {
-  const numbers = numbersInArray(array);
+/** The values each array held before the patch, since edits and removals can erase their style. */
+type SourceArrayValues = WeakMap<InlineArray, TreeNode[]>;
+
+/** Finds how to write a number added to an array, from the numbers it held before the patch. */
+function sharedNumberWriter(
+  array: InlineArray,
+  integerGrouping: IntegerGrouping,
+  sourceValues: SourceArrayValues
+): NumberWriter | undefined {
+  const numbers = numbersInArray(array, sourceValues);
   const integers = numbers.filter(isIntegerNode);
   if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat), integerGrouping);
 
@@ -1291,10 +1298,11 @@ function sharedNumberWriter(array: InlineArray, integerGrouping: IntegerGrouping
   return style && (number => isIntegerNode(number) ? renderInteger(number.value, style) : undefined);
 }
 
-/** Collects the integers and floats of an array, including the ones in nested arrays. */
-function numbersInArray(array: InlineArray): (IntegerNode | FloatNode)[] {
-  return array.items.flatMap(({ item }) =>
-    isInlineArray(item) ? numbersInArray(item) : isIntegerNode(item) || isFloat(item) ? [item] : []
+/** Collects the original integers and floats of an array, including the ones in nested arrays. */
+function numbersInArray(array: InlineArray, sourceValues: SourceArrayValues): (IntegerNode | FloatNode)[] {
+  const values = sourceValues.get(array) ?? array.items.map(({ item }) => item);
+  return values.flatMap(value =>
+    isInlineArray(value) ? numbersInArray(value, sourceValues) : isIntegerNode(value) || isFloat(value) ? [value] : []
   );
 }
 
@@ -1544,6 +1552,12 @@ function applyChanges(
   const emptiedAotKeys = new Map<string, Path>();
   // How to write the numbers added to each array, from the ones it held before.
   const sharedNumberWriters = new WeakMap<InlineArray, NumberWriter | undefined>();
+  const sourceArrayValues: SourceArrayValues = new WeakMap();
+  if (changes.some(isAdd)) {
+    traverse(original, {
+      InlineArray: array => { sourceArrayValues.set(array, array.items.map(({ item }) => item)); }
+    });
+  }
 
   // Tables materialised in-place during this patch (R2 extension).  After
   // applyWrites, fix up their line position to remove spurious blank lines
@@ -2506,9 +2520,9 @@ function applyChanges(
       }
 
       if (isInlineArray(parent)) {
-        // Read once per array: additions follow the style, so they do not change it.
+        // Read once per array, from its original values.
         if (!sharedNumberWriters.has(parent)) {
-          sharedNumberWriters.set(parent, sharedNumberWriter(parent, format.integerGrouping));
+          sharedNumberWriters.set(parent, sharedNumberWriter(parent, format.integerGrouping, sourceArrayValues));
         }
         const writeNumber = sharedNumberWriters.get(parent);
         if (writeNumber && isInlineItem(child)) styleNumbersInItem(child, writeNumber);
