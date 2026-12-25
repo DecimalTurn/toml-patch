@@ -45,6 +45,7 @@ import {
   inferFractionGrouping,
   inferIntegerGrouping,
   IntegerGrouping,
+  sharedFractionGrouping,
   sharedIntegerGrouping
 } from './digit-grouping';
 import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan, padDecimals } from './utils';
@@ -1110,6 +1111,13 @@ function renderExponentNotation(value: number, minimumDecimals: number, uppercas
   return `${padDecimals(mantissa, minimumDecimals)}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
 }
 
+/** Renders a whole number with `decimals` zeros after the decimal point. */
+function renderWholeFloat(value: number, decimals: number): string {
+  const whole = value.toFixed(0);
+  // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
+  return whole.includes('e') ? whole : padDecimals(whole, decimals);
+}
+
 /** Detects the radix and prefix of a prefixed integer literal (`0x`/`0o`/`0b`). */
 function integerRadixOf(raw: string): { radix: number; prefix: string } | undefined {
   if (raw.startsWith('0x')) return { radix: 16, prefix: '0x' };
@@ -1242,33 +1250,76 @@ function styleFloat(raw: string, value: number, style: FloatStyle): string {
   return styled;
 }
 
-/** Collects the integers of an array, including the ones in nested arrays. */
-function integersInArray(array: InlineArray): IntegerNode[] {
+/** Writes a number node in a given style, or returns undefined to leave it as it is. */
+type NumberWriter = (number: IntegerNode | FloatNode) => string | undefined;
+
+/** Finds how to write a number added to an array whose numbers are all floats. */
+function sharedFloatWriter(floats: FloatNode[], integerGrouping: IntegerGrouping): NumberWriter | undefined {
+  const finite = floats.filter(({ value }) => Number.isFinite(value));
+  const parts = finite.map(({ raw }) => floatPartsOf(raw));
+  // Exponent notation depends on the magnitude of each value, so it is not extended to new ones.
+  if (parts.length === 0 || parts.some(({ marker }) => marker)) return undefined;
+
+  const positives = parts.filter((_, index) => finite[index].value > 0);
+  const style: FloatStyle = {
+    plusSign: positives.length > 0 && positives.every(({ sign }) => sign === '+'),
+    exponentPlusSign: false,
+    integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer), integerGrouping),
+    fractionSizes: sharedFractionGrouping(parts.map(({ fraction }) => fraction)),
+  };
+  const decimalCounts = new Set(parts.map(({ fraction }) => fraction.replace(/_/g, '').length));
+  const allRound = decimalCounts.size === 1 && parts.every(({ fraction }) => !/[1-9]/.test(fraction));
+  const roundDecimals = allRound ? [...decimalCounts][0] : 0;
+
+  return ({ value, raw, type }) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    if (roundDecimals && Number.isInteger(value) && !Object.is(value, -0)) {
+      return styleFloat(renderWholeFloat(value, Math.max(roundDecimals, floatPartsOf(raw).fraction.length)), value, style);
+    }
+    // Next to `1.5`, a whole number is written as an integer, like when `1.5` is edited to 2.
+    return type === NodeType.Float ? styleFloat(raw, value, style) : undefined;
+  };
+}
+
+/** Finds how to write a number added to an array, from the numbers it already holds. */
+function sharedNumberWriter(array: InlineArray, integerGrouping: IntegerGrouping): NumberWriter | undefined {
+  const numbers = numbersInArray(array);
+  const integers = numbers.filter(isIntegerNode);
+  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat), integerGrouping);
+
+  const style = sharedIntegerStyle(integers, integerGrouping);
+  return style && (number => isIntegerNode(number) ? renderInteger(number.value, style) : undefined);
+}
+
+/** Collects the integers and floats of an array, including the ones in nested arrays. */
+function numbersInArray(array: InlineArray): (IntegerNode | FloatNode)[] {
   return array.items.flatMap(({ item }) =>
-    isInlineArray(item) ? integersInArray(item) : isIntegerNode(item) ? [item] : []
+    isInlineArray(item) ? numbersInArray(item) : isIntegerNode(item) || isFloat(item) ? [item] : []
   );
 }
 
 /**
- * Writes the integers of an item added to an array in the style of the ones
+ * Writes the numbers of an item added to an array in the style of the ones
  * already there, so `[1_000, 2_000]` gains `3_000` and `[[1_000], [2_000]]`
  * gains `[3_000]`. Returns how much the last line of the item widened.
  */
-function styleIntegersInItem(added: InlineItem, style: IntegerStyle): number {
+function styleNumbersInItem(added: InlineItem, writeNumber: NumberWriter): number {
   const value = added.item;
   let widthDelta = 0;
 
-  if (isIntegerNode(value)) {
-    const raw = renderInteger(value.value, style);
+  if (isIntegerNode(value) || isFloat(value)) {
+    const raw = writeNumber(value) ?? value.raw;
     widthDelta = raw.length - value.raw.length;
     value.raw = raw;
+    // A whole number added to `[1.0, 2.0]` is now written as a float.
+    if (raw.includes('.')) (value as TreeNode).type = NodeType.Float;
   } else if (isInlineArray(value)) {
     let line = value.loc.start.line;
     for (const nested of value.items) {
-      // Only what follows on the same line has to make room for the wider integers.
+      // Only what follows on the same line has to make room for the wider numbers.
       if (nested.loc.start.line !== line) widthDelta = 0;
       shiftNode(nested, { lines: 0, columns: widthDelta }, { first_line_only: true });
-      const nestedDelta = styleIntegersInItem(nested, style);
+      const nestedDelta = styleNumbersInItem(nested, writeNumber);
       widthDelta = nested.loc.end.line === nested.loc.start.line ? widthDelta + nestedDelta : nestedDelta;
       line = nested.loc.end.line;
     }
@@ -1396,9 +1447,7 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
         const minDecimals = isWhole && isRound ? fractionLength : 0;
         newRaw = renderExponentNotation(value, Math.max(minDecimals, minimumDecimals), uppercaseExponent);
       } else if (valueIsIntegral && isRound) {
-        const whole = value.toFixed(0);
-        // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
-        newRaw = whole.includes('e') ? whole : padDecimals(whole, Math.max(fractionLength, minimumDecimals));
+        newRaw = renderWholeFloat(value, Math.max(fractionLength, minimumDecimals));
       }
 
       // A float that stays a float keeps its signs and digit grouping.
@@ -1493,8 +1542,8 @@ function applyChanges(
   // path keeps separate parent AOT entries distinct, while a nested key like [[a.b]] still
   // carries enough information to be re-materialised as `a.b = []`.
   const emptiedAotKeys = new Map<string, Path>();
-  // Style of the integers each array held before anything was added to it.
-  const sharedIntegerStyles = new WeakMap<InlineArray, IntegerStyle | undefined>();
+  // How to write the numbers added to each array, from the ones it held before.
+  const sharedNumberWriters = new WeakMap<InlineArray, NumberWriter | undefined>();
 
   // Tables materialised in-place during this patch (R2 extension).  After
   // applyWrites, fix up their line position to remove spurious blank lines
@@ -2458,11 +2507,11 @@ function applyChanges(
 
       if (isInlineArray(parent)) {
         // Read once per array: additions follow the style, so they do not change it.
-        if (!sharedIntegerStyles.has(parent)) {
-          sharedIntegerStyles.set(parent, sharedIntegerStyle(integersInArray(parent), format.integerGrouping));
+        if (!sharedNumberWriters.has(parent)) {
+          sharedNumberWriters.set(parent, sharedNumberWriter(parent, format.integerGrouping));
         }
-        const integerStyle = sharedIntegerStyles.get(parent);
-        if (integerStyle && isInlineItem(child)) styleIntegersInItem(child, integerStyle);
+        const writeNumber = sharedNumberWriters.get(parent);
+        if (writeNumber && isInlineItem(child)) styleNumbersInItem(child, writeNumber);
 
         const rowNode = tryFindByPath(original, parent_path);
         const rowContainer = tryFindByPath(original, parent_path.slice(0, -1));

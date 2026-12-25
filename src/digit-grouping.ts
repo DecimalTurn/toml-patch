@@ -62,6 +62,11 @@ export function sharedIntegerGrouping(
     : undefined;
 }
 
+/** Finds the grouping shared by the fractional digits of an array's floats. */
+export function sharedFractionGrouping(fractions: readonly string[]): readonly number[] | undefined {
+  return sharedIntegerGrouping(fractions.map(mirrorDigits), 'auto');
+}
+
 /** Inserts separators into integer digits, counting groups from the right. */
 export function groupIntegerDigits(digits: string, sizes: readonly number[]): string {
   const groups: string[] = [];

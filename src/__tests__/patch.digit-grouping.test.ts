@@ -266,6 +266,32 @@ describe('integers added to an array', () => {
   });
 });
 
+describe('floats added to an array', () => {
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['the decimals of round floats', '[1.0, 2.0]', [1, 2, 3], '[1.0, 2.0, 3.0]'],
+    ['two decimals', '[1_000.00]', [1000, 2000], '[1_000.00, 2_000.00]'],
+    ['no more decimals than needed', '[1.0, 2.0]', [1, 2, 2.55], '[1.0, 2.0, 2.55]'],
+    ['the grouping of each part', '[1_234.567_8]', [1234.5678, 23456.789123], '[1_234.567_8, 23_456.789_123]'],
+    ['the plus sign', '[+1.5, -2.5]', [1.5, -2.5, 3.5, -4.5], '[+1.5, -2.5, +3.5, -4.5]'],
+    ['the style of a nested array', '[[1.0], [2.0]]', [[1], [2], [3, 4]], '[[1.0], [2.0], [3.0, 4.0]]'],
+    ['the style next to infinity', '[1.0, inf]', [1, Infinity, 3], '[1.0, inf, 3.0]'],
+  ])('keep %s', (_label, existing, value, expected) => {
+    const result = patch(`rates = ${existing}\n`, { rates: value });
+    expect(result).toBe(`rates = ${expected}\n`);
+    expect(parse(result)).toEqual({ rates: value });
+  });
+
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['an integer is present', '[1.0, 2]', [1, 2, 3], '[1.0, 2, 3]'],
+    ['the number of zeros differs', '[1.0, 2.00]', [1, 2, 3], '[1.0, 2.00, 3]'],
+    ['a float has decimals', '[1.5, 2.0]', [1.5, 2, 3], '[1.5, 2.0, 3]'],
+    ['a float uses an exponent', '[1.0e3, 2.0]', [1000, 2, 3], '[1.0e3, 2.0, 3]'],
+    ['only some floats are grouped', '[1000.5, 2_000.5]', [1000.5, 2000.5, 3000.5], '[1000.5, 2_000.5, 3000.5]'],
+  ])('are written plainly when %s', (_label, existing, value, expected) => {
+    expect(patch(`rates = ${existing}\n`, { rates: value })).toBe(`rates = ${expected}\n`);
+  });
+});
+
 describe('integers edited in different document structures', () => {
   test.each<[label: string, existing: string, updated: any, expected: string]>([
     ['a table', '[bank]\nbalance = 1_00_000 # INR\n', { bank: { balance: 1234567 } },
