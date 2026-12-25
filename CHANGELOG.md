@@ -25,6 +25,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): group the digits of an integer added to an array when its other integers all use the same underscore grouping.
 - Patching (full+lite): write the exact value when editing a number in exponent notation. Some values with 16 significant digits were off by one in the last digit.
 - Patching (full+lite): editing a float written with more than 100 decimals no longer throws a `RangeError`.
+- Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`).
 
 ## [3.3.6] - 2026-12-14
 

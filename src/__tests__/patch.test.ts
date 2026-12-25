@@ -13718,6 +13718,20 @@ test('writes a round float as an exponent once the value reaches 1e21', () => {
   expect(patch('rate = 1.00\n', { rate: 1e21 })).toBe('rate = 1e+21\n');
 });
 
+test.each<[existing: string, value: any[], expected: string]>([
+  ['[1.0, 2.0]', [3, 2], '[3.0, 2.0]'],
+  ['[1.0, 2.50]', [1000, 3], '[1000.0, 3]'],
+  ['[1.00, 1.0E10, 5]', [2, 2e11, 6], '[2.00, 2.0E11, 6]'],
+  ['[[1.0, 2.0], [3.0]]', [[4, 2], [3]], '[[4.0, 2.0], [3.0]]'],
+  ['[+nan, inf]', [NaN, -Infinity], '[+nan, -inf]'],
+])('keeps the number style of the floats edited in the array %s', (existing, value, expected) => {
+  const updated = { a: value };
+  const result = patch(`a = ${existing} # note\n`, updated);
+
+  expect(result).toBe(`a = ${expected} # note\n`);
+  expect(parse(result)).toEqual(updated);
+});
+
 describe('escape sequence case', () => {
   test('escapeSequenceUpperCase: false emits lowercase escape sequences', () => {
     const existing = 'msg = "hello"\n';

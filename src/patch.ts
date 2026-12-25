@@ -3474,12 +3474,13 @@ function applyChanges(
         }
       }
 
-      // When replacing an InlineItem that wraps a scalar (e.g. editing a
+      // When replacing an InlineItem that wraps a primitive (e.g. editing a
       // string inside a nested array), preserve the existing item's comma
       // flag so the replacement doesn't introduce an unwanted trailing comma.
       if (isInlineItem(existing) && isInlineItem(replacement)) {
         if ((isString(existing.item) && isString(replacement.item)) ||
-            (isIntegerNode(existing.item) && isIntegerNode(replacement.item))) {
+            (isIntegerNode(existing.item) && isIntegerNode(replacement.item)) ||
+            (isFloat(existing.item) && (isFloat(replacement.item) || isIntegerNode(replacement.item)))) {
           preserveFormatting(existing.item, replacement.item, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
