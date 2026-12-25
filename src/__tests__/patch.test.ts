@@ -13962,3 +13962,14 @@ describe('renaming a section header keeps its trailing comment', () => {
     ` + '\n');
   });
 });
+
+describe('array move identity', () => {
+  test('reorders a date and a string with identical text representations', () => {
+    const existing = 'row = [2025-01-01, "2025-01-01"]\n';
+    const updated = { row: ['2025-01-01', new LocalDate('2025-01-01')] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('row = ["2025-01-01", 2025-01-01]\n');
+    expect(parse(result)).toEqual(updated);
+  });
+});

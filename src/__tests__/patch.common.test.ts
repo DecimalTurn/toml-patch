@@ -1079,6 +1079,17 @@ describe.each(implementations)('Mandatory escape characters through patch (%s pa
 });
 
 describe.each(implementations)('Date/time value edits (%s patch)', (_label, patch) => {
+  // This test is especially relevant for the lite version since it doesn't support a data type change
+  // So, we must make sure that something that could look like a swap between a date and a string isn't treated as a reorder.
+  test('edits a date and string in place when their text values cross', () => {
+    const existing = 'row = [2025-01-01, "2025-01-02"] # date, label\n';
+    const updated = { row: [new LocalDate('2025-01-02'), '2025-01-01'] };
+    const result = patch(existing, updated);
+
+    expect(result).toEqual('row = [2025-01-02, "2025-01-01"] # date, label\n');
+    expect(parse(result)).toEqual(updated);
+  });
+
   test('should patch date by increasing it by one day', () => {
     const existing = dedent`
     # Configuration with date

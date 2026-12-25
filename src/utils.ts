@@ -306,11 +306,11 @@ export function stableStringify(object: any): string {
         pending.push({ value: value[index] });
       }
     } else if (isTemporal(value)) {
-    // Temporal objects use toString() for a stable ISO representation
-      output.push(JSON.stringify(value.toString()));
+      // Temporal and Date values share a tag so that the same date matches in either
+      // form, while the tag keeps both distinct from a string with the same text.
+      output.push(`d${JSON.stringify(value.toString())}`);
     } else if (isDate(value)) {
-    // Custom Date subclasses use toISOString()
-      output.push(JSON.stringify(value.toISOString()));
+      output.push(`d${JSON.stringify(value.toISOString())}`);
     } else if (typeof value === 'bigint') {
       output.push(value.toString() + 'n');
     } else if (typeof value === 'number' && !Number.isFinite(value)) {

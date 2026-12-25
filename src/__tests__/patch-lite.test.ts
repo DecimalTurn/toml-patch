@@ -665,6 +665,38 @@ describe('rejections', () => {
     expectPatchError(() => patch(existing, { ports: [2, 1, 3] }), 'ArrayReorder');
   });
 
+  test('rejects swapping a date and its identical string representation as a reorder', () => {
+    const existing = 'row = [2025-01-01, "2025-01-01"]\n';
+    const updated = { row: ['2025-01-01', new LocalDate('2025-01-01')] };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
+  });
+
+  // This records the current behavior for an edge case rather than a supported use.
+  // An updated object is expected to use either Temporal objects or Date objects, not both.
+  // One Temporal object makes patch() read every existing date as Temporal, so both kinds
+  // must compare as equal for a swap to be recognized as a reorder.
+  test('rejects a date reorder when Temporal and Date objects are mixed in the array', () => {
+    const existing = 'days = [2025-01-01, 2025-01-02]\n';
+    const updated = { days: [new LocalDate('2025-01-02'), Temporal.PlainDate.from('2025-01-01')] };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
+  });
+
+  // Same edge case, with the Temporal object outside of the reordered array.
+  test('rejects a Date reorder when another key holds a Temporal object', () => {
+    const existing = dedent`
+      start = 2024-12-31
+      days = [2025-01-01, 2025-01-02]
+    `;
+    const updated = {
+      start: Temporal.PlainDate.from('2024-12-31'),
+      days: [new LocalDate('2025-01-02'), new LocalDate('2025-01-01')]
+    };
+
+    expectPatchError(() => patch(existing, updated), 'ArrayReorder');
+  });
+
   test('rejects a nested array reorder with duplicate values alongside a valid edit', () => {
     const existing = dedent`
       enabled = false
