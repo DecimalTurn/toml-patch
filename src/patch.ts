@@ -1096,14 +1096,6 @@ function analyzeFloatStyle(raw: string): { hasExponent: boolean; fractionLength:
   };
 }
 
-/** Counts the decimal places written in a float's raw text (before any exponent). */
-function decimalPlacesOfRaw(raw: string): number {
-  const expIndex = raw.search(/[eE]/);
-  const mantissa = expIndex === -1 ? raw : raw.slice(0, expIndex);
-  const dotIndex = mantissa.indexOf('.');
-  return dotIndex === -1 ? 0 : mantissa.length - dotIndex - 1;
-}
-
 /** Renders a value in TOML exponent notation (e.g. `1.0e11`) with at least `minimumDecimals` decimals. */
 function renderExponentNotation(value: number, minimumDecimals: number, uppercaseExponent = false): string {
   const [mantissa, exponent] = value.toExponential().split(/[eE]/);
@@ -1241,15 +1233,13 @@ function styleIntegersInItem(added: InlineItem, style: IntegerStyle): number {
  * 
  * @param existing - The existing node with formatting to preserve
  * @param replacement - The replacement node to apply formatting to
+ * @param format - Formatting preferences that the existing node does not settle
  */
-function preserveFormatting(
-  existing: Value,
-  replacement: Value,
-  escapeSequenceUpperCase = true,
-  minimumTimeDecimals = 0,
-  integerGrouping: IntegerGrouping = 'auto'
-): void {
-  
+function preserveFormatting(existing: Value, replacement: Value, format: TomlFormat): void {
+  const { escapeSequenceUpperCase, integerGrouping } = format;
+  const minimumTimeDecimals = format.minimumTimeDecimals ?? 0;
+  const minimumDecimals = format.minimumDecimals ?? 0;
+
   // Preserve string format (handles basic, literal, multiline in all variants)
   if (isString(existing) && isString(replacement)) {
     const newString = generateString(replacement.value, existing.raw, escapeSequenceUpperCase);
@@ -1339,7 +1329,6 @@ function preserveFormatting(
     if (typeof value === 'number') {
       const { hasExponent, fractionLength, isRound } = analyzeFloatStyle(existingFloat.raw);
       const valueIsIntegral = Number.isInteger(value) && !Object.is(value, -0);
-      const replacementDecimals = decimalPlacesOfRaw(replacement.raw);
 
       let newRaw: string | undefined;
       // `inf`, `nan` and `-0` carry no exponent component: their generated raw
@@ -1348,14 +1337,14 @@ function preserveFormatting(
       // sign of the zero.
       if (hasExponent && Number.isFinite(value) && !Object.is(value, -0)) {
         const uppercaseExponent = existingFloat.raw.includes('E');
-        const minDecimals = valueIsIntegral
-          ? Math.max(isRound ? fractionLength : 0, replacementDecimals)
-          : replacementDecimals;
-        newRaw = renderExponentNotation(value, minDecimals, uppercaseExponent);
+        // `1.0e10 -> 2e-11` is no whole number, but its mantissa is, so the `.0` stays.
+        const isWhole = valueIsIntegral || !value.toExponential().includes('.');
+        const minDecimals = isWhole && isRound ? fractionLength : 0;
+        newRaw = renderExponentNotation(value, Math.max(minDecimals, minimumDecimals), uppercaseExponent);
       } else if (valueIsIntegral && isRound) {
         const whole = value.toFixed(0);
         // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
-        newRaw = whole.includes('e') ? whole : padDecimals(whole, Math.max(fractionLength, replacementDecimals));
+        newRaw = whole.includes('e') ? whole : padDecimals(whole, Math.max(fractionLength, minimumDecimals));
       }
 
       if (newRaw !== undefined) {
@@ -2909,7 +2898,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existing.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+        preserveFormatting(existing.value, replacement.value, format);
         if (containerParent) {
           preserveAlignedInlineCommentColumn(containerParent, existing, existing.value, replacement.value);
         }
@@ -2929,7 +2918,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3071,7 +3060,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existingKeyValue.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+        preserveFormatting(existingKeyValue.value, replacement.value, format);
         parent = existingKeyValue;
         existing = existingKeyValue.value;
         replacement = replacement.value;
@@ -3084,7 +3073,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3161,7 +3150,7 @@ function applyChanges(
         }
 
         // Preserve formatting and edit the value within
-        preserveFormatting(existingKV.value, replacement.item.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+        preserveFormatting(existingKV.value, replacement.item.value, format);
         parent = existingKV;
         existing = existingKV.value;
         replacement = replacement.item.value;
@@ -3177,7 +3166,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3540,7 +3529,7 @@ function applyChanges(
         if ((isString(existing.item) && isString(replacement.item)) ||
             (isIntegerNode(existing.item) && isIntegerNode(replacement.item)) ||
             (isFloat(existing.item) && (isFloat(replacement.item) || isIntegerNode(replacement.item)))) {
-          preserveFormatting(existing.item, replacement.item, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0, format.integerGrouping);
+          preserveFormatting(existing.item, replacement.item, format);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
             end: { ...replacement.item.loc.end }

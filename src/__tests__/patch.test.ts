@@ -13708,6 +13708,24 @@ describe('Format preservation for numbers', () => {
   });
 });
 
+test.each<[existing: string, value: number, expected: string]>([
+  ['1e10', 2e100, '2e100'],
+  ['1e-10', 2e-11, '2e-11'],
+  ['1e10', 0.5, '5e-1'],
+  ['1.5e-3', 0.00025, '2.5e-4'],
+  ['1.5e10', 123.456, '1.23456e2'],
+  ['1.0e10', 2e100, '2.0e100'],
+  ['1.0e10', 2e-11, '2.0e-11'],
+  ['1.0e10', 1.5e-11, '1.5e-11'],
+])('writes no extra zeros when editing the exponent float %s to %d', (existing, value, expected) => {
+  expect(patch(`rate = ${existing}\n`, { rate: value })).toBe(`rate = ${expected}\n`);
+});
+
+test('pads an exponent float up to minimumDecimals', () => {
+  expect(patch('rate = 1.5e10\n', { rate: 2e-11 }, { minimumDecimals: 2 })).toBe('rate = 2.00e-11\n');
+  expect(patch('rate = 1.5e10\n', { rate: 2.345e-11 }, { minimumDecimals: 2 })).toBe('rate = 2.345e-11\n');
+});
+
 test('edits a float with more than 100 decimals', () => {
   const zeros = '0'.repeat(101);
 
