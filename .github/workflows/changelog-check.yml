@@ -35,7 +35,13 @@ jobs:
           echo "Head SHA: ${head_sha}"
 
           echo "Changed files:"
-          git diff --name-only "${base_sha}" "${head_sha}" | tee changed_files.txt
+          git diff --name-only "${base_sha}...${head_sha}" | tee changed_files.txt
+
+          # Lockfile-only updates do not affect the published package.
+          if [[ "$(cat changed_files.txt)" == "pnpm-lock.yaml" ]]; then
+            echo "Only pnpm-lock.yaml changed, no changelog entry is needed."
+            exit 0
+          fi
 
           if ! grep -qx "CHANGELOG.md" changed_files.txt; then
             echo "::error file=CHANGELOG.md::This PR must include an update to CHANGELOG.md."
