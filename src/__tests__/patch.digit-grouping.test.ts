@@ -1,7 +1,6 @@
 import dedent from 'dedent';
 import { parse } from '../';
 import patch from '../patch';
-import { TomlFormat } from '../toml-format';
 
 /**
  * Preservation of underscore digit separators by the full `patch()`.
@@ -62,11 +61,8 @@ describe('integer digit grouping', () => {
 
 type IntegerEdit = [existing: string, value: number | bigint, expected: string];
 
-function expectIntegerEdit(
-  [existing, value, expected]: IntegerEdit,
-  format?: Partial<TomlFormat>
-): void {
-  const result = patch(`amount = ${existing}\n`, { amount: value }, format);
+function expectIntegerEdit([existing, value, expected]: IntegerEdit): void {
+  const result = patch(`amount = ${existing}\n`, { amount: value });
 
   expect(result).toEqual(`amount = ${expected}\n`);
   expect(parse(result)).toEqual({ amount: value });
@@ -166,9 +162,9 @@ describe('integers edited inside an array', () => {
       ]
     ` + '\n';
 
-    expect(patch(existing, { a: [100000, 1234567] }, { integerGrouping: [3, 2] })).toEqual(dedent`
+    expect(patch(existing, { a: [100000, 1234567] })).toEqual(dedent`
       a = [
-        1_00_000, # first
+        100_000, # first
         12_34_567, # second
       ]
     ` + '\n');
@@ -186,8 +182,8 @@ describe('integers edited inside an array', () => {
 });
 
 describe('integers added to an array', () => {
-  const expectArray = (existing: string, value: unknown[], expected: string, format?: Partial<TomlFormat>) => {
-    const result = patch(`amounts = ${existing}\n`, { amounts: value }, format);
+  const expectArray = (existing: string, value: unknown[], expected: string) => {
+    const result = patch(`amounts = ${existing}\n`, { amounts: value });
     expect(result).toEqual(`amounts = ${expected}\n`);
     expect(parse(result)).toEqual({ amounts: value });
   };
@@ -236,13 +232,6 @@ describe('integers added to an array', () => {
 
   test('are not padded when the leading zeros show no fixed width', () => {
     expectArray('[0x00ff, 0x1]', [255, 1, 2], '[0x00ff, 0x1, 0x2]');
-  });
-
-  test('use the integerGrouping option when the array is grouped', () => {
-    const format = { integerGrouping: [3, 2] };
-    expectArray('[99_999]', [99999, 100000], '[99_999, 1_00_000]', format);
-    expectArray('[1_000_000, 1_00_000]', [1000000, 100000, 2000000], '[1_000_000, 1_00_000, 20_00_000]', format);
-    expectArray('[2020, 2021]', [2020, 2021, 2022], '[2020, 2021, 2022]', format);
   });
 
   test('keep the layout and comments of a multiline array', () => {
@@ -364,63 +353,16 @@ describe('zero-padded prefixed integers', () => {
   });
 });
 
-describe('integerGrouping option', () => {
-  const thousands = { integerGrouping: [3] };
-  const lakhs = { integerGrouping: [3, 2] };
-
-  // One separator fits both systems. Inference repeats the only complete group.
-  test('settles a grouping that a single separator leaves ambiguous', () => {
-    expectIntegerEdit(['99_999', 100000, '100_000']);
-    expectIntegerEdit(['99_999', 100000, '1_00_000'], lakhs);
-  });
-
-  describe('[3, 2] with the Indian numbering system', () => {
-    test.each<IntegerEdit>([
-      ['1_00_000', 234567, '2_34_567'],
-      ['12_345', 54321, '54_321'],
-      ['1_000', 12345678, '1_23_45_678'],
-      ['99_999', 10000000, '1_00_00_000'],
-      ['1_00_00_000', 123456, '1_23_456'],
-      ['1_00_000', 999, '999'],
-      ['-99_999', -100000, '-1_00_000'],
-      ['1_000', 9007199254740993n, '9_00_71_99_25_47_40_993'],
-    ])('%s edited to %s gives %s', (...edit) => expectIntegerEdit(edit, lakhs));
-  });
-
-  test('takes precedence over the grouping of the edited integer', () => {
-    expectIntegerEdit(['1_00_000', 1234567, '1_234_567'], thousands);
-    expectIntegerEdit(['1_000_000', 1234567, '12_34_567'], lakhs);
-  });
-
-  test('leaves unedited integers and integers without separators alone', () => {
-    const existing = 'kept = 1_000_000\nport = 8080\nedited = 1_000\n';
-
-    expect(patch(existing, { kept: 1000000, port: 18080, edited: 100000 }, lakhs))
-      .toEqual('kept = 1_000_000\nport = 18080\nedited = 1_00_000\n');
+describe('integers without separators', () => {
+  test('do not gain any', () => {
+    expectIntegerEdit(['8080', 1234567, '1234567']);
   });
 
   // Without an underscore left in the source, nothing marks the integer as grouped.
-  test('does not bring back separators once an edit has removed the last one', () => {
-    const shortened = patch('amount = 1_000\n', { amount: 999 }, thousands);
+  test('do not get them back once an edit has removed the last one', () => {
+    const shortened = patch('amount = 1_000\n', { amount: 999 });
     expect(shortened).toEqual('amount = 999\n');
-    expect(patch(shortened, { amount: 1000 }, thousands)).toEqual('amount = 1000\n');
-  });
-
-  test('does not apply to prefixed integers', () => {
-    expectIntegerEdit(['0xdead_beef', 0x123456789, '0x1_2345_6789'], lakhs);
-  });
-
-  test('can be set on a TomlFormat instance', () => {
-    const format = TomlFormat.default();
-    expect(format.integerGrouping).toBe('auto');
-
-    format.integerGrouping = [3, 2];
-    expectIntegerEdit(['99_999', 100000, '1_00_000'], format);
-  });
-
-  test.each([[[]], [[0]], [[3, -1]], [[2.5]], ['indian'], [3]])('rejects %j', value => {
-    expect(() => patch('a = 1_000\n', { a: 2000 }, { integerGrouping: value as any }))
-      .toThrow(/integerGrouping/);
+    expect(patch(shortened, { amount: 1000 })).toEqual('amount = 1000\n');
   });
 });
 
@@ -439,13 +381,6 @@ describe('signs and integer part of floats', () => {
     const result = patch(`rate = ${existing}\n`, { rate: value });
     expect(result).toBe(`rate = ${expected}\n`);
     expect(parse(result)).toEqual({ rate: value });
-  });
-
-  test('uses the integerGrouping option for the integer part only', () => {
-    const format = { integerGrouping: [3, 2] };
-    expect(patch('a = 99_999.5\n', { a: 100000.5 }, format)).toBe('a = 1_00_000.5\n');
-    expect(patch('a = 99_999.123_456\n', { a: 100000.1234567 }, format)).toBe('a = 1_00_000.123_456_7\n');
-    expect(patch('a = 1000.5\n', { a: 100000.5 }, format)).toBe('a = 100000.5\n');
   });
 });
 

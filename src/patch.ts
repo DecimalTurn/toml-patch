@@ -44,7 +44,6 @@ import {
   groupIntegerDigits,
   inferFractionGrouping,
   inferIntegerGrouping,
-  IntegerGrouping,
   sharedFractionGrouping,
   sharedIntegerGrouping
 } from './digit-grouping';
@@ -1164,18 +1163,15 @@ function renderInteger(value: number | bigint, style: IntegerStyle): string {
 }
 
 /** Reads the style of an existing integer literal. */
-function integerStyleOf(raw: string, integerGrouping: IntegerGrouping): IntegerStyle {
+function integerStyleOf(raw: string): IntegerStyle {
   const { radix, prefix } = integerRadixOf(raw) ?? { radix: 10, prefix: '' };
-  const inferredGrouping = inferIntegerGrouping(integerDigitsOf(raw));
   return {
     prefix,
     radix,
     uppercaseHex: radix === 16 && /[A-F]/.test(raw),
     minimumDigits: prefix ? zeroPaddedWidthOf(raw) : 0,
     plusSign: raw.startsWith('+'),
-    // The option selects how a grouped decimal integer is grouped. It does not add
-    // separators to integers written without any, such as ports and years.
-    groupSizes: inferredGrouping && !prefix && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping,
+    groupSizes: inferIntegerGrouping(integerDigitsOf(raw)),
   };
 }
 
@@ -1183,7 +1179,7 @@ function integerStyleOf(raw: string, integerGrouping: IntegerGrouping): IntegerS
  * Finds the style shared by the integers of an array. Integers written in
  * different radixes share none, and each other trait only counts when all agree.
  */
-function sharedIntegerStyle(integers: IntegerNode[], integerGrouping: IntegerGrouping): IntegerStyle | undefined {
+function sharedIntegerStyle(integers: IntegerNode[]): IntegerStyle | undefined {
   if (integers.length === 0) return undefined;
 
   const { radix, prefix } = integerRadixOf(integers[0].raw) ?? { radix: 10, prefix: '' };
@@ -1200,7 +1196,7 @@ function sharedIntegerStyle(integers: IntegerNode[], integerGrouping: IntegerGro
     uppercaseHex: radix === 16 && digits.some(d => /[A-F]/.test(d)) && !digits.some(d => /[a-f]/.test(d)),
     minimumDigits: fixedWidth ? width : 0,
     plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
-    groupSizes: sharedIntegerGrouping(digits, prefix ? 'auto' : integerGrouping),
+    groupSizes: sharedIntegerGrouping(digits),
   };
 }
 
@@ -1222,13 +1218,12 @@ function floatPartsOf(raw: string) {
 }
 
 /** Reads the style of an existing finite float literal. */
-function floatStyleOf(raw: string, integerGrouping: IntegerGrouping): FloatStyle {
+function floatStyleOf(raw: string): FloatStyle {
   const { sign, integer, fraction, exponentSign, exponent } = floatPartsOf(raw);
-  const inferredGrouping = inferIntegerGrouping(integer);
   return {
     plusSign: sign === '+',
     exponentPlusSign: exponentSign === '+',
-    integerSizes: inferredGrouping && integerGrouping !== 'auto' ? integerGrouping : inferredGrouping,
+    integerSizes: inferIntegerGrouping(integer),
     fractionSizes: inferFractionGrouping(fraction),
     exponentSizes: inferIntegerGrouping(exponent),
   };
@@ -1254,7 +1249,7 @@ function styleFloat(raw: string, value: number, style: FloatStyle): string {
 type NumberWriter = (number: IntegerNode | FloatNode) => string | undefined;
 
 /** Finds how to write a number added to an array whose numbers are all floats. */
-function sharedFloatWriter(floats: FloatNode[], integerGrouping: IntegerGrouping): NumberWriter | undefined {
+function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
   const finite = floats.filter(({ value }) => Number.isFinite(value));
   const parts = finite.map(({ raw }) => floatPartsOf(raw));
   // Exponent notation depends on the magnitude of each value, so it is not extended to new ones.
@@ -1264,7 +1259,7 @@ function sharedFloatWriter(floats: FloatNode[], integerGrouping: IntegerGrouping
   const style: FloatStyle = {
     plusSign: positives.length > 0 && positives.every(({ sign }) => sign === '+'),
     exponentPlusSign: false,
-    integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer), integerGrouping),
+    integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer)),
     fractionSizes: sharedFractionGrouping(parts.map(({ fraction }) => fraction)),
   };
   const decimalCounts = new Set(parts.map(({ fraction }) => fraction.replace(/_/g, '').length));
@@ -1285,16 +1280,12 @@ function sharedFloatWriter(floats: FloatNode[], integerGrouping: IntegerGrouping
 type SourceArrayValues = WeakMap<InlineArray, TreeNode[]>;
 
 /** Finds how to write a number added to an array, from the numbers it held before the patch. */
-function sharedNumberWriter(
-  array: InlineArray,
-  integerGrouping: IntegerGrouping,
-  sourceValues: SourceArrayValues
-): NumberWriter | undefined {
+function sharedNumberWriter(array: InlineArray, sourceValues: SourceArrayValues): NumberWriter | undefined {
   const numbers = numbersInArray(array, sourceValues);
   const integers = numbers.filter(isIntegerNode);
-  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat), integerGrouping);
+  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat));
 
-  const style = sharedIntegerStyle(integers, integerGrouping);
+  const style = sharedIntegerStyle(integers);
   return style && (number => isIntegerNode(number) ? renderInteger(number.value, style) : undefined);
 }
 
@@ -1349,7 +1340,7 @@ function styleNumbersInItem(added: InlineItem, writeNumber: NumberWriter): numbe
  * @param format - Formatting preferences that the existing node does not settle
  */
 function preserveFormatting(existing: Value, replacement: Value, format: TomlFormat): void {
-  const { escapeSequenceUpperCase, integerGrouping } = format;
+  const { escapeSequenceUpperCase } = format;
   const minimumTimeDecimals = format.minimumTimeDecimals ?? 0;
   const minimumDecimals = format.minimumDecimals ?? 0;
 
@@ -1425,7 +1416,7 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
   if (isIntegerNode(existing) && replacement.type === NodeType.Integer) {
     const existingInt = existing as IntegerNode;
     const replacementInt = replacement as IntegerNode;
-    replacementInt.raw = renderInteger(replacement.value, integerStyleOf(existingInt.raw, integerGrouping));
+    replacementInt.raw = renderInteger(replacement.value, integerStyleOf(existingInt.raw));
     replacementInt.loc.end.column = replacementInt.loc.start.column + replacementInt.raw.length;
   }
 
@@ -1461,7 +1452,7 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
       // A float that stays a float keeps its signs and digit grouping.
       if (newRaw === undefined && replacement.type === NodeType.Float) newRaw = replacement.raw;
       if (newRaw !== undefined && Number.isFinite(value) && Number.isFinite(existingFloat.value)) {
-        newRaw = styleFloat(newRaw, value, floatStyleOf(existingFloat.raw, integerGrouping));
+        newRaw = styleFloat(newRaw, value, floatStyleOf(existingFloat.raw));
       }
 
       if (newRaw !== undefined) {
@@ -2522,7 +2513,7 @@ function applyChanges(
       if (isInlineArray(parent)) {
         // Read once per array, from its original values.
         if (!sharedNumberWriters.has(parent)) {
-          sharedNumberWriters.set(parent, sharedNumberWriter(parent, format.integerGrouping, sourceArrayValues));
+          sharedNumberWriters.set(parent, sharedNumberWriter(parent, sourceArrayValues));
         }
         const writeNumber = sharedNumberWriters.get(parent);
         if (writeNumber && isInlineItem(child)) styleNumbersInItem(child, writeNumber);

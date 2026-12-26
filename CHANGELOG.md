@@ -9,10 +9,6 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
-### Added
-
-- Patching (full): add the `integerGrouping` format option to choose how underscores group the digits of edited integers, such as `[3, 2]` for lakhs and crores. ([#362])
-
 ### Fixed
 
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])
