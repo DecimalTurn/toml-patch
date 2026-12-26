@@ -1104,10 +1104,21 @@ function analyzeFloatStyle(raw: string): { hasExponent: boolean; fractionLength:
   };
 }
 
-/** Renders a value in TOML exponent notation (e.g. `1.0e11`) with at least `minimumDecimals` decimals. */
-function renderExponentNotation(value: number, minimumDecimals: number, uppercaseExponent = false): string {
-  const [mantissa, exponent] = value.toExponential().split(/[eE]/);
-  return `${padDecimals(mantissa, minimumDecimals)}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
+/**
+ * Renders a value in TOML exponent notation (e.g. `1.0e11`) with at least `minimumDecimals` decimals.
+ * `roundDecimals` is the number of zeros that a whole value keeps after the decimal point.
+ */
+function renderExponentNotation(
+  value: number,
+  roundDecimals: number,
+  minimumDecimals: number,
+  uppercaseExponent: boolean
+): string {
+  const [mantissa, exponent] = value.toExponential().split('e');
+  // `1.0e10 -> 2e-11` is no whole number, but its mantissa is, so the `.0` stays.
+  const isWhole = Number.isInteger(value) || !mantissa.includes('.');
+  const decimals = Math.max(isWhole ? roundDecimals : 0, minimumDecimals);
+  return `${padDecimals(mantissa, decimals)}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
 }
 
 /** Renders a whole number with `decimals` zeros after the decimal point. */
@@ -1149,6 +1160,12 @@ function zeroPaddedWidthOf(raw: string): number {
   return digits.startsWith('0') ? digits.length : 0;
 }
 
+/** Returns the fixed width that leading zeros show, or 0 when a literal is written with fewer digits. */
+function sharedZeroPaddedWidth(literals: string[]): number {
+  const width = literals.reduce((max, raw) => Math.max(max, zeroPaddedWidthOf(raw)), 0);
+  return literals.every(raw => integerDigitsOf(raw).replace(/_/g, '').length >= width) ? width : 0;
+}
+
 function renderInteger(value: number | bigint, style: IntegerStyle): string {
   const negative = value < 0;
   // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
@@ -1187,14 +1204,11 @@ function sharedIntegerStyle(integers: IntegerNode[]): IntegerStyle | undefined {
 
   const digits = integers.map(({ raw }) => integerDigitsOf(raw));
   const positives = integers.filter(({ value }) => value > 0);
-  // Leading zeros show a fixed width when no literal is written with fewer digits.
-  const width = prefix ? integers.reduce((max, { raw }) => Math.max(max, zeroPaddedWidthOf(raw)), 0) : 0;
-  const fixedWidth = digits.every(d => d.replace(/_/g, '').length >= width);
   return {
     prefix,
     radix,
     uppercaseHex: radix === 16 && digits.some(d => /[A-F]/.test(d)) && !digits.some(d => /[a-f]/.test(d)),
-    minimumDigits: fixedWidth ? width : 0,
+    minimumDigits: prefix ? sharedZeroPaddedWidth(digits) : 0,
     plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
     groupSizes: sharedIntegerGrouping(digits),
   };
@@ -1253,19 +1267,24 @@ function styleFloat(raw: string, value: number, style: FloatStyle): string {
 type NumberWriter = (number: IntegerNode | FloatNode) => string | undefined;
 
 /** Finds how to write a number added to an array whose numbers are all floats. */
-function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
+function sharedFloatWriter(floats: FloatNode[], minimumDecimals: number): NumberWriter | undefined {
   const finite = floats.filter(({ value }) => Number.isFinite(value));
   const parts = finite.map(({ raw }) => floatPartsOf(raw));
-  // Exponent notation depends on the magnitude of each value, so it is not extended to new ones.
-  if (parts.length === 0 || parts.some(({ marker }) => marker)) return undefined;
+  const usesExponent = parts.some(({ marker }) => marker);
+  // Numbers written both with and without an exponent share no notation.
+  if (parts.length === 0 || (usesExponent && !parts.every(({ marker }) => marker))) return undefined;
 
+  const uppercaseExponent = parts.every(({ marker }) => marker === 'E');
+  const exponents = parts.map(({ exponent }) => exponent);
+  const positiveExponents = parts.filter(({ exponentSign }) => exponentSign !== '-');
   const positives = parts.filter((_, index) => finite[index].value > 0);
   const style: FloatStyle = {
     plusSign: positives.length > 0 && positives.every(({ sign }) => sign === '+'),
-    exponentPlusSign: false,
-    minimumExponentDigits: 0,
+    exponentPlusSign: positiveExponents.length > 0 && positiveExponents.every(({ exponentSign }) => exponentSign === '+'),
+    minimumExponentDigits: sharedZeroPaddedWidth(exponents),
     integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer)),
     fractionSizes: sharedFractionGrouping(parts.map(({ fraction }) => fraction)),
+    exponentSizes: sharedIntegerGrouping(exponents),
   };
   const decimalCounts = new Set(parts.map(({ fraction }) => fraction.replace(/_/g, '').length));
   const allRound = decimalCounts.size === 1 && parts.every(({ fraction }) => !/[1-9]/.test(fraction));
@@ -1273,6 +1292,11 @@ function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
 
   return ({ value, raw, type }) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    if (usesExponent) {
+      // `-0` stays as it is, like when it replaces a number that uses an exponent.
+      if (Object.is(value, -0)) return undefined;
+      return styleFloat(renderExponentNotation(value, roundDecimals, minimumDecimals, uppercaseExponent), value, style);
+    }
     if (roundDecimals && Number.isInteger(value) && !Object.is(value, -0)) {
       return styleFloat(renderWholeFloat(value, Math.max(roundDecimals, floatPartsOf(raw).fraction.length)), value, style);
     }
@@ -1285,10 +1309,14 @@ function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
 type SourceArrayValues = WeakMap<InlineArray, TreeNode[]>;
 
 /** Finds how to write a number added to an array, from the numbers it held before the patch. */
-function sharedNumberWriter(array: InlineArray, sourceValues: SourceArrayValues): NumberWriter | undefined {
+function sharedNumberWriter(
+  array: InlineArray,
+  sourceValues: SourceArrayValues,
+  minimumDecimals: number
+): NumberWriter | undefined {
   const numbers = numbersInArray(array, sourceValues);
   const integers = numbers.filter(isIntegerNode);
-  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat));
+  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat), minimumDecimals);
 
   const style = sharedIntegerStyle(integers);
   return style && (number => isIntegerNode(number) ? renderInteger(number.value, style) : undefined);
@@ -1315,8 +1343,8 @@ function styleNumbersInItem(added: InlineItem, writeNumber: NumberWriter): numbe
     const raw = writeNumber(value) ?? value.raw;
     widthDelta = raw.length - value.raw.length;
     value.raw = raw;
-    // A whole number added to `[1.0, 2.0]` is now written as a float.
-    if (raw.includes('.')) (value as TreeNode).type = NodeType.Float;
+    // A whole number added to `[1.0, 2.0]` or `[1e5, 2e6]` is now written as a float.
+    if (!integerRadixOf(raw) && /[.eE]/.test(raw)) (value as TreeNode).type = NodeType.Float;
   } else if (isInlineArray(value)) {
     let line = value.loc.start.line;
     for (const nested of value.items) {
@@ -1446,10 +1474,7 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
       // sign of the zero.
       if (hasExponent && Number.isFinite(value) && !Object.is(value, -0)) {
         const uppercaseExponent = existingFloat.raw.includes('E');
-        // `1.0e10 -> 2e-11` is no whole number, but its mantissa is, so the `.0` stays.
-        const isWhole = valueIsIntegral || !value.toExponential().includes('.');
-        const minDecimals = isWhole && isRound ? fractionLength : 0;
-        newRaw = renderExponentNotation(value, Math.max(minDecimals, minimumDecimals), uppercaseExponent);
+        newRaw = renderExponentNotation(value, isRound ? fractionLength : 0, minimumDecimals, uppercaseExponent);
       } else if (valueIsIntegral && isRound) {
         newRaw = renderWholeFloat(value, Math.max(fractionLength, minimumDecimals));
       }
@@ -2518,7 +2543,7 @@ function applyChanges(
       if (isInlineArray(parent)) {
         // Read once per array, from its original values.
         if (!sharedNumberWriters.has(parent)) {
-          sharedNumberWriters.set(parent, sharedNumberWriter(parent, sourceArrayValues));
+          sharedNumberWriters.set(parent, sharedNumberWriter(parent, sourceArrayValues, format.minimumDecimals ?? 0));
         }
         const writeNumber = sharedNumberWriters.get(parent);
         if (writeNumber && isInlineItem(child)) styleNumbersInItem(child, writeNumber);

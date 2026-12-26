@@ -1,6 +1,7 @@
 import dedent from 'dedent';
 import { parse } from '../';
 import patch from '../patch';
+import { TomlFormat } from '../toml-format';
 
 /**
  * Preservation of underscore digit separators by the full `patch()`.
@@ -291,6 +292,48 @@ describe('floats added to an array', () => {
     ['only some floats are grouped', '[1000.5, 2_000.5]', [1000.5, 2000.5, 3000.5], '[1000.5, 2_000.5, 3000.5]'],
   ])('are written plainly when %s', (_label, existing, value, expected) => {
     expect(patch(`rates = ${existing}\n`, { rates: value })).toBe(`rates = ${expected}\n`);
+  });
+});
+
+describe('numbers added to an array that uses exponents', () => {
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['the notation', '[1e5, 2e6]', [1e5, 2e6, 3e7], '[1e5, 2e6, 3e7]'],
+    ['the notation for a small value', '[1e5]', [1e5, 2.5, 0], '[1e5, 2.5e0, 0e0]'],
+    ['the leading zeros', '[1e05, 2e06]', [1e5, 2e6, 3e7], '[1e05, 2e06, 3e07]'],
+    ['the leading zeros of negative exponents', '[1e-05, 2e-06]', [1e-5, 2e-6, 3e-7], '[1e-05, 2e-06, 3e-07]'],
+    ['the leading zeros next to a full-width exponent', '[1e05, 2e10]', [1e5, 2e10, 3e7], '[1e05, 2e10, 3e07]'],
+    ['the leading zeros when exponent signs differ', '[1e-05, 2e06]', [1e-5, 2e6, 3e-7, 3e7], '[1e-05, 2e06, 3e-07, 3e07]'],
+    ['the plus signs', '[+1e+05, +2e-06]', [1e5, 2e-6, 3e7, 4e-7], '[+1e+05, +2e-06, +3e+07, +4e-07]'],
+    ['the uppercase E and decimals', '[1.0E5, 2.0E6]', [1e5, 2e6, 3e7, 2.55e7], '[1.0E5, 2.0E6, 3.0E7, 2.55E7]'],
+    ['the grouping of each part', '[1.234_567e1_00]', [1.234567e100, 2.345678e101], '[1.234_567e1_00, 2.345_678e1_01]'],
+    ['the style of a nested array', '[[1e05], [2e06]]', [[1e5], [2e6], [3e7, 4e8]], '[[1e05], [2e06], [3e07, 4e08]]'],
+    ['the style next to infinity', '[1e05, inf]', [1e5, Infinity, 3e7, -Infinity], '[1e05, inf, 3e07, -inf]'],
+    ['the original style when another number is edited', '[1e05, 2e06]', [4e10, 5e10, 3e7], '[4e10, 5e10, 3e07]'],
+    ['the plain form of negative zero', '[1e05]', [1e5, -0], '[1e05, -0.0]'],
+  ])('keep %s', (_label, existing, value, expected) => {
+    const result = patch(`rates = ${existing} # note\n`, { rates: value });
+    expect(result).toBe(`rates = ${expected} # note\n`);
+    expect(parse(result)).toEqual({ rates: value });
+  });
+
+  test.each<[label: string, existing: string, value: unknown[], expected: string]>([
+    ['the notation when a float has no exponent', '[1e05, 2.5]', [1e5, 2.5, 3e7], '[1e05, 2.5, 30000000]'],
+    ['the notation when an integer is present', '[1e05, 2]', [1e5, 2, 3e7], '[1e05, 2, 30000000]'],
+    ['leading zeros that show no fixed width', '[1e05, 2e6]', [1e5, 2e6, 3e7], '[1e05, 2e6, 3e7]'],
+    ['an E that is not always uppercase', '[1E5, 2e6]', [1e5, 2e6, 3e7], '[1E5, 2e6, 3e7]'],
+    ['a plus sign that some exponents lack', '[1e+5, 2e6]', [1e5, 2e6, 3e7], '[1e+5, 2e6, 3e7]'],
+  ])('do not copy %s', (_label, existing, value, expected) => {
+    expect(patch(`rates = ${existing}\n`, { rates: value })).toBe(`rates = ${expected}\n`);
+  });
+
+  test('follow minimumDecimals', () => {
+    const format = TomlFormat.default();
+    format.minimumDecimals = 2;
+    expect(patch('rates = [1e05]\n', { rates: [1e5, 3e7] }, format)).toBe('rates = [1e05, 3.00e07]\n');
+  });
+
+  test('stay integers when written in hexadecimal with an e digit', () => {
+    expect(patch('masks = [0x00ff]\n', { masks: [255, 254] })).toBe('masks = [0x00ff, 0x00fe]\n');
   });
 });
 

@@ -30,6 +30,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`). ([#362])
 - Patching (full): write `-nan` when a signed NaN is replaced by a negative one (`+nan` -> `-nan`). ([#362])
 - Patching (full): keep the leading zeros in the exponent of edited floats (`1e05` -> `2e06`). ([#364])
+- Patching (full): write numbers added to an array in exponent notation when its other numbers all use it (`[1e05, 2e06]` -> `[1e05, 2e06, 3e07]`). ([#364])
 
 ## [3.3.6] - 2026-12-14
 
