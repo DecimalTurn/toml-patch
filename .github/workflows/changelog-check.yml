@@ -37,9 +37,13 @@ jobs:
           echo "Changed files:"
           git diff --name-only "${base_sha}...${head_sha}" | tee changed_files.txt
 
-          # Lockfile-only updates do not affect the published package.
-          if [[ "$(cat changed_files.txt)" == "pnpm-lock.yaml" ]]; then
-            echo "Only pnpm-lock.yaml changed, no changelog entry is needed."
+          # Changes limited to these files do not affect the published package.
+          exempt_files=(
+            -e "pnpm-lock.yaml"
+            -e ".github/workflows/changelog-check.yml"
+          )
+          if ! grep -qvxF "${exempt_files[@]}" changed_files.txt; then
+            echo "Only exempt files changed, no changelog entry is needed."
             exit 0
           fi
 
