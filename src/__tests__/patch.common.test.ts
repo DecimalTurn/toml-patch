@@ -16,8 +16,7 @@ import { LocalDate, LocalDateTime, OffsetDateTime } from '../parse-toml';
  * instead.
  *
  * Covered here:
- * - number format preservation (floats, exponent notation, integer radix and
- *   underscore grouping)
+ * - number format preservation (floats, exponent notation and integer radix)
  * - string format preservation (basic and literal, single-line and multiline)
  * - mandatory control-character escaping
  * - date/time value edits
@@ -42,6 +41,25 @@ describe.each(implementations)('Number format preservation (%s patch)', (_label,
     expect(result).toEqual(dedent`
     a = 1.0E11
     ` + '\n');
+  });
+
+  test('Preserves the last significant digit when writing a safe integer in exponent notation', () => {
+    const src = 'distance = 1E15 # metres\n';
+    const obj = { distance: 8_000_000_000_000_001 };
+    const result = patch(src, obj);
+
+    expect(result).toEqual('distance = 8.000000000000001E15 # metres\n');
+    expect(parse(result)).toEqual(obj);
+  });
+
+  test('Edits an exponent float with more than 100 fractional digits', () => {
+    const zeros = '0'.repeat(101);
+    const src = `rate = 1.${zeros}e3\n`;
+    const obj = { rate: 2000 };
+    const result = patch(src, obj);
+
+    expect(result).toEqual(`rate = 2.${zeros}e3\n`);
+    expect(parse(result)).toEqual(obj);
   });
 
   test('Preserves hexadecimal notation when editing an integer', () => {

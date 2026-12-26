@@ -494,6 +494,19 @@ format.escapeSequenceUpperCase = false; // \u007f
 
 Formatting of existing elements is not affected by the `format` passed to `patch()`, except for `newLine` and `trailingNewline`, which apply at the document level.
 
+### Digit grouping
+
+When `patch()` edits a number that uses underscores, it infers the grouping from the original and applies it to the new value:
+
+| Original | New value | Result |
+|---|---|---|
+| `1_000_000` | `12345678` | `12_345_678` |
+| `1_00_000` | `12345678` | `1_23_45_678` |
+| `1.234_567` | `2.34567891` | `2.345_678_91` |
+| `8080` | `18080` | `18080` |
+
+Group sizes are read outward from the decimal point and the last one repeats. The integer part, decimals and exponent are handled separately, and a part written without underscores never gains any. A number added to an array is grouped when the numbers already there share one grouping. `stringify()` and the lite distribution do not write underscores.
+
 ## Complete example
 
 ```js

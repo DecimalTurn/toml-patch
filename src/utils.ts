@@ -409,3 +409,14 @@ export function assertNoLoneSurrogate(value: string, describe: string): void {
 }
 
 
+
+/**
+ * Pads a decimal literal (no exponent) with zeros up to `minimumDecimals` decimals.
+ * Works on the text because `toFixed()` can change the last significant digit
+ * and rejects more than 100 decimals.
+ */
+export function padDecimals(raw: string, minimumDecimals: number): string {
+  const [whole, fraction = ''] = raw.split('.');
+  const padded = fraction.padEnd(minimumDecimals, '0');
+  return padded ? `${whole}.${padded}` : whole;
+}

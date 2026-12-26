@@ -14,6 +14,21 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])
 - Stringify and patching (full): writing values with around 800 or more levels of nested inline tables or arrays no longer throws "Maximum call stack size exceeded" at the default stack size. ([#358])
 - Patching (full+lite): distinguish date values from strings with matching text when detecting array edits and reorders. ([#360])
+- Patching (full): preserve mixed underscore group sizes in edited integers (`53_49_221` -> `99_99_999`) instead of repeating the size of the rightmost group. ([#362])
+- Patching (full): preserve underscore grouping and radix prefixes when editing integers inside an array. ([#362])
+- Patching (full): keep the leading zeros of fixed-width hexadecimal, octal and binary integers (`0x00ff` -> `0x00fe`). ([#362])
+- Patching (full): keep an explicit plus sign when an edited integer stays positive (`+1_000` -> `+2_000`). ([#362])
+- Patching (full): group the digits of integers added to an array, including in nested arrays, when its other integers all use the same underscore grouping. ([#362])
+- Patching (full): write integers added to an array with the radix prefix or plus sign that its other integers share (`[0x00ff]` -> `[0x00ff, 0x0100]`). ([#362])
+- Patching (full): preserve underscore grouping in the integer part, decimals and exponent of edited floats (`1_234.567_8` -> `12_345.678_912`). ([#362])
+- Patching (full): write floats added to an array with the decimals, grouping and plus sign that its other numbers share (`[1.0, 2.0]` -> `[1.0, 2.0, 3.0]`). ([#362])
+- Patching (full): keep an explicit plus sign on edited floats and their exponents (`1e+10` -> `2e+11`). ([#362])
+- Patching (full+lite): write the exact value when editing a number in exponent notation. Some values with 16 significant digits were off by one in the last digit. ([#362])
+- Patching (full+lite): editing a float written with more than 100 decimals no longer throws a `RangeError`. ([#362])
+- Patching (full): stop adding zeros that the value does not need when editing a number in exponent notation (`1e10` -> `2e100` instead of `2.0e100`). ([#362])
+- Patching (lite): stop counting underscores as decimals when editing a number in exponent notation (`1.0_0e3` -> `2.00e3` instead of `2.000e3`). ([#362])
+- Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`). ([#362])
+- Patching (full): write `-nan` when a signed NaN is replaced by a negative one (`+nan` -> `-nan`). ([#362])
 
 ## [3.3.6] - 2026-12-14
 
@@ -604,6 +619,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#357]: https://github.com/DecimalTurn/toml-patch/pull/357
 [#358]: https://github.com/DecimalTurn/toml-patch/pull/358
 [#360]: https://github.com/DecimalTurn/toml-patch/pull/360
+[#362]: https://github.com/DecimalTurn/toml-patch/pull/362
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
 [27a02a7]: https://github.com/DecimalTurn/toml-patch/commit/27a02a746533d82026fe6f1fb6771f8e1ba5ac27

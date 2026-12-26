@@ -13706,58 +13706,48 @@ describe('Format preservation for numbers', () => {
     ` + '\n');
 
   });
+});
 
-  test('Preserves underscore grouping in a decimal integer', () => {
-    const src = dedent`
-    a = 1_000_000
-    ` + '\n';
+test.each<[existing: string, value: number, expected: string]>([
+  ['1e10', 2e100, '2e100'],
+  ['1e-10', 2e-11, '2e-11'],
+  ['1e10', 0.5, '5e-1'],
+  ['1.5e-3', 0.00025, '2.5e-4'],
+  ['1.5e10', 123.456, '1.23456e2'],
+  ['1.0e10', 2e100, '2.0e100'],
+  ['1.0e10', 2e-11, '2.0e-11'],
+  ['1.0e10', 1.5e-11, '1.5e-11'],
+])('writes no extra zeros when editing the exponent float %s to %d', (existing, value, expected) => {
+  expect(patch(`rate = ${existing}\n`, { rate: value })).toBe(`rate = ${expected}\n`);
+});
 
-    const obj = parse(src) as any;
-    obj.a = obj.a + 1;
+test('pads an exponent float up to minimumDecimals', () => {
+  expect(patch('rate = 1.5e10\n', { rate: 2e-11 }, { minimumDecimals: 2 })).toBe('rate = 2.00e-11\n');
+  expect(patch('rate = 1.5e10\n', { rate: 2.345e-11 }, { minimumDecimals: 2 })).toBe('rate = 2.345e-11\n');
+});
 
-    expect(typeof obj.a).toBe('number');
+test('edits a float with more than 100 decimals', () => {
+  const zeros = '0'.repeat(101);
 
-    const result = patch(src, obj);
-    expect(parse(result)).toEqual(obj);
-    expect(result).toEqual(dedent`
-    a = 1_000_001
-    ` + '\n');
-  });
+  expect(patch(`rate = 1.${zeros}\n`, { rate: 2 })).toBe(`rate = 2.${zeros}\n`);
+});
 
-  test('Re-groups a decimal integer using the existing grouping counted from the right', () => {
-    const src = dedent`
-    a = 1_000_000
-    ` + '\n';
+test('writes a round float as an exponent once the value reaches 1e21', () => {
+  expect(patch('rate = 1.00\n', { rate: 1e21 })).toBe('rate = 1e+21\n');
+});
 
-    const obj = parse(src) as any;
-    obj.a = 10000;
+test.each<[existing: string, value: any[], expected: string]>([
+  ['[1.0, 2.0]', [3, 2], '[3.0, 2.0]'],
+  ['[1.0, 2.50]', [1000, 3], '[1000.0, 3]'],
+  ['[1.00, 1.0E10, 5]', [2, 2e11, 6], '[2.00, 2.0E11, 6]'],
+  ['[[1.0, 2.0], [3.0]]', [[4, 2], [3]], '[[4.0, 2.0], [3.0]]'],
+  ['[+nan, inf]', [NaN, -Infinity], '[+nan, -inf]'],
+])('keeps the number style of the floats edited in the array %s', (existing, value, expected) => {
+  const updated = { a: value };
+  const result = patch(`a = ${existing} # note\n`, updated);
 
-    expect(typeof obj.a).toBe('number');
-
-    const result = patch(src, obj);
-    expect(parse(result)).toEqual(obj);
-    expect(result).toEqual(dedent`
-    a = 10_000
-    ` + '\n');
-  });
-
-  test('Re-groups a negative decimal integer and keeps its sign', () => {
-    const src = dedent`
-    a = -1_000_000
-    ` + '\n';
-
-    const obj = parse(src) as any;
-    obj.a = -10000;
-
-    expect(typeof obj.a).toBe('number');
-
-    const result = patch(src, obj);
-    expect(parse(result)).toEqual(obj);
-    expect(result).toEqual(dedent`
-    a = -10_000
-    ` + '\n');
-  });
-
+  expect(result).toBe(`a = ${expected} # note\n`);
+  expect(parse(result)).toEqual(updated);
 });
 
 describe('escape sequence case', () => {

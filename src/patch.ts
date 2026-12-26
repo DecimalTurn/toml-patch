@@ -39,7 +39,15 @@ import {
 } from './cst';
 import diff, { Change, ChangeType, Move, isAdd, isEdit, isRemove, isMove, isRename } from './diff';
 import findByPath, { tryFindByPath, findParent, Path } from './find-by-path';
-import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan } from './utils';
+import {
+  groupFractionDigits,
+  groupIntegerDigits,
+  inferFractionGrouping,
+  inferIntegerGrouping,
+  sharedFractionGrouping,
+  sharedIntegerGrouping
+} from './digit-grouping';
+import { last, isInteger, arraysEqual, isTemporal, temporalToTomlString, hasTemporal, isObject, stableStringify, isDate, datesEqual, isNegativeNan, padDecimals } from './utils';
 import { insert, replace, remove, applyWrites, applyBracketSpacing, hasInlineContainerNeedingTighten, deleteInlineContainerNeedingTighten, shiftNode, recalcContainerEnd, addExitOffset, markDirty, getPendingEnterOffsets, getExitOffsets, setRootIndentWidth, setInlineIndentColumn, perLine } from './writer';
 import { removeMember, moveInlineElement, findHostContainer, resolveGroups } from './comment-ownership';
 import { applyKeyOrderMoves } from './update-order';
@@ -1090,27 +1098,23 @@ function analyzeFloatStyle(raw: string): { hasExponent: boolean; fractionLength:
   const fraction = dotIndex === -1 ? '' : mantissa.slice(dotIndex + 1);
   return {
     hasExponent: expIndex !== -1,
-    fractionLength: fraction.length,
+    // Digit separators are not decimal places.
+    fractionLength: fraction.replace(/_/g, '').length,
     isRound: !/[1-9]/.test(fraction),
   };
-}
-
-/** Counts the decimal places written in a float's raw text (before any exponent). */
-function decimalPlacesOfRaw(raw: string): number {
-  const expIndex = raw.search(/[eE]/);
-  const mantissa = expIndex === -1 ? raw : raw.slice(0, expIndex);
-  const dotIndex = mantissa.indexOf('.');
-  return dotIndex === -1 ? 0 : mantissa.length - dotIndex - 1;
 }
 
 /** Renders a value in TOML exponent notation (e.g. `1.0e11`) with at least `minimumDecimals` decimals. */
 function renderExponentNotation(value: number, minimumDecimals: number, uppercaseExponent = false): string {
   const [mantissa, exponent] = value.toExponential().split(/[eE]/);
-  const decimals = Math.max(minimumDecimals, decimalPlacesOfRaw(mantissa));
-  const renderedMantissa = decimals > 0
-    ? Number(mantissa).toFixed(decimals)
-    : String(Number(mantissa));
-  return `${renderedMantissa}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
+  return `${padDecimals(mantissa, minimumDecimals)}${uppercaseExponent ? 'E' : 'e'}${exponent.replace(/^\+/, '')}`;
+}
+
+/** Renders a whole number with `decimals` zeros after the decimal point. */
+function renderWholeFloat(value: number, decimals: number): string {
+  const whole = value.toFixed(0);
+  // From 1e21 toFixed() switches to exponent notation, which is already a valid float.
+  return whole.includes('e') ? whole : padDecimals(whole, decimals);
 }
 
 /** Detects the radix and prefix of a prefixed integer literal (`0x`/`0o`/`0b`). */
@@ -1121,56 +1125,210 @@ function integerRadixOf(raw: string): { radix: number; prefix: string } | undefi
   return undefined;
 }
 
-/** Extracts the underscore grouping period: the digit count of the rightmost group. */
-function underscorePeriodOf(raw: string): number | undefined {
-  let body = raw;
-  if (body.startsWith('+') || body.startsWith('-')) body = body.slice(1);
-  if (body.startsWith('0x') || body.startsWith('0o') || body.startsWith('0b')) body = body.slice(2);
-  const lastUnderscore = body.lastIndexOf('_');
-  return lastUnderscore === -1 ? undefined : body.length - lastUnderscore - 1;
+/** How an integer literal is written, apart from its value. */
+interface IntegerStyle {
+  /** `0x`, `0o`, `0b` or an empty string for decimal. */
+  prefix: string;
+  radix: number;
+  uppercaseHex: boolean;
+  /** Minimum number of digits, for literals written with leading zeros. */
+  minimumDigits: number;
+  plusSign: boolean;
+  /** Group sizes counted from the right, or undefined without separators. */
+  groupSizes?: readonly number[];
 }
 
-/** Inserts an underscore every `period` digits, counted from the right. */
-function groupDigits(digits: string, period: number): string {
-  if (digits.length <= period) return digits;
-  let result = '';
-  let count = 0;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    result = digits[i] + result;
-    count++;
-    if (count === period && i > 0) {
-      result = '_' + result;
-      count = 0;
+/** Returns the digits of an integer literal, with separators but no sign or radix prefix. */
+function integerDigitsOf(raw: string): string {
+  return integerRadixOf(raw) ? raw.slice(2) : raw.replace(/^[+-]/, '');
+}
+
+/** Returns the digit count of a literal written with leading zeros, otherwise 0. */
+function zeroPaddedWidthOf(raw: string): number {
+  const digits = integerDigitsOf(raw).replace(/_/g, '');
+  return digits.startsWith('0') ? digits.length : 0;
+}
+
+function renderInteger(value: number | bigint, style: IntegerStyle): string {
+  const negative = value < 0;
+  // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
+  // negative value cannot keep the radix and is written as a plain decimal.
+  if (negative && style.prefix) return value.toString();
+
+  let digits = value.toString(style.radix).replace('-', '');
+  if (style.uppercaseHex) digits = digits.toUpperCase();
+  digits = digits.padStart(style.minimumDigits, '0');
+  if (style.groupSizes) digits = groupIntegerDigits(digits, style.groupSizes);
+  return (negative ? '-' : value > 0 && style.plusSign ? '+' : style.prefix) + digits;
+}
+
+/** Reads the style of an existing integer literal. */
+function integerStyleOf(raw: string): IntegerStyle {
+  const { radix, prefix } = integerRadixOf(raw) ?? { radix: 10, prefix: '' };
+  return {
+    prefix,
+    radix,
+    uppercaseHex: radix === 16 && /[A-F]/.test(raw),
+    minimumDigits: prefix ? zeroPaddedWidthOf(raw) : 0,
+    plusSign: raw.startsWith('+'),
+    groupSizes: inferIntegerGrouping(integerDigitsOf(raw)),
+  };
+}
+
+/**
+ * Finds the style shared by the integers of an array. Integers written in
+ * different radixes share none, and each other trait only counts when all agree.
+ */
+function sharedIntegerStyle(integers: IntegerNode[]): IntegerStyle | undefined {
+  if (integers.length === 0) return undefined;
+
+  const { radix, prefix } = integerRadixOf(integers[0].raw) ?? { radix: 10, prefix: '' };
+  if (integers.some(({ raw }) => (integerRadixOf(raw)?.prefix ?? '') !== prefix)) return undefined;
+
+  const digits = integers.map(({ raw }) => integerDigitsOf(raw));
+  const positives = integers.filter(({ value }) => value > 0);
+  // Leading zeros show a fixed width when no literal is written with fewer digits.
+  const width = prefix ? integers.reduce((max, { raw }) => Math.max(max, zeroPaddedWidthOf(raw)), 0) : 0;
+  const fixedWidth = digits.every(d => d.replace(/_/g, '').length >= width);
+  return {
+    prefix,
+    radix,
+    uppercaseHex: radix === 16 && digits.some(d => /[A-F]/.test(d)) && !digits.some(d => /[a-f]/.test(d)),
+    minimumDigits: fixedWidth ? width : 0,
+    plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
+    groupSizes: sharedIntegerGrouping(digits),
+  };
+}
+
+/** How a float literal is written, apart from its value and number of decimals. */
+interface FloatStyle {
+  plusSign: boolean;
+  exponentPlusSign: boolean;
+  /** Group sizes of each part, or undefined without separators. */
+  integerSizes?: readonly number[];
+  fractionSizes?: readonly number[];
+  exponentSizes?: readonly number[];
+}
+
+/** Splits a finite float literal into its sign, integer, fraction and exponent parts. */
+function floatPartsOf(raw: string) {
+  const [, sign, integer, fraction = '', marker = '', exponentSign = '', exponent = ''] =
+    raw.match(/^([+-]?)([\d_]+)(?:\.([\d_]+))?(?:([eE])([+-]?)([\d_]+))?$/)!;
+  return { sign, integer, fraction, marker, exponentSign, exponent };
+}
+
+/** Reads the style of an existing finite float literal. */
+function floatStyleOf(raw: string): FloatStyle {
+  const { sign, integer, fraction, exponentSign, exponent } = floatPartsOf(raw);
+  return {
+    plusSign: sign === '+',
+    exponentPlusSign: exponentSign === '+',
+    integerSizes: inferIntegerGrouping(integer),
+    fractionSizes: inferFractionGrouping(fraction),
+    exponentSizes: inferIntegerGrouping(exponent),
+  };
+}
+
+/** Applies a style to a finite float literal written without separators. */
+function styleFloat(raw: string, value: number, style: FloatStyle): string {
+  const parts = floatPartsOf(raw);
+  const group = (digits: string, sizes?: readonly number[]) => sizes ? groupIntegerDigits(digits, sizes) : digits;
+
+  let styled = (value > 0 && style.plusSign ? '+' : parts.sign) + group(parts.integer, style.integerSizes);
+  if (parts.fraction) {
+    styled += '.' + (style.fractionSizes ? groupFractionDigits(parts.fraction, style.fractionSizes) : parts.fraction);
+  }
+  if (parts.marker) {
+    const exponentSign = parts.exponentSign || (style.exponentPlusSign ? '+' : '');
+    styled += parts.marker + exponentSign + group(parts.exponent, style.exponentSizes);
+  }
+  return styled;
+}
+
+/** Writes a number node in a given style, or returns undefined to leave it as it is. */
+type NumberWriter = (number: IntegerNode | FloatNode) => string | undefined;
+
+/** Finds how to write a number added to an array whose numbers are all floats. */
+function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
+  const finite = floats.filter(({ value }) => Number.isFinite(value));
+  const parts = finite.map(({ raw }) => floatPartsOf(raw));
+  // Exponent notation depends on the magnitude of each value, so it is not extended to new ones.
+  if (parts.length === 0 || parts.some(({ marker }) => marker)) return undefined;
+
+  const positives = parts.filter((_, index) => finite[index].value > 0);
+  const style: FloatStyle = {
+    plusSign: positives.length > 0 && positives.every(({ sign }) => sign === '+'),
+    exponentPlusSign: false,
+    integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer)),
+    fractionSizes: sharedFractionGrouping(parts.map(({ fraction }) => fraction)),
+  };
+  const decimalCounts = new Set(parts.map(({ fraction }) => fraction.replace(/_/g, '').length));
+  const allRound = decimalCounts.size === 1 && parts.every(({ fraction }) => !/[1-9]/.test(fraction));
+  const roundDecimals = allRound ? [...decimalCounts][0] : 0;
+
+  return ({ value, raw, type }) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    if (roundDecimals && Number.isInteger(value) && !Object.is(value, -0)) {
+      return styleFloat(renderWholeFloat(value, Math.max(roundDecimals, floatPartsOf(raw).fraction.length)), value, style);
     }
-  }
-  return result;
+    // Next to `1.5`, a whole number is written as an integer, like when `1.5` is edited to 2.
+    return type === NodeType.Float ? styleFloat(raw, value, style) : undefined;
+  };
 }
 
-/** Renders an integer in the style of an existing integer literal (radix, digit case, grouping). */
-function renderIntegerLike(value: number | bigint, existingRaw: string): string | undefined {
-  const radixInfo = integerRadixOf(existingRaw);
-  const period = underscorePeriodOf(existingRaw);
+/** The values each array held before the patch, since edits and removals can erase their style. */
+type SourceArrayValues = WeakMap<InlineArray, TreeNode[]>;
 
-  if (radixInfo) {
-    // TOML prefixed integers (hex/octal/binary) cannot carry a sign, so a
-    // negative value cannot keep the original radix. Fall back to the default
-    // decimal rendering by returning undefined.
-    const negative = typeof value === 'bigint' ? value < 0n : value < 0;
-    if (negative) return undefined;
+/** Finds how to write a number added to an array, from the numbers it held before the patch. */
+function sharedNumberWriter(array: InlineArray, sourceValues: SourceArrayValues): NumberWriter | undefined {
+  const numbers = numbersInArray(array, sourceValues);
+  const integers = numbers.filter(isIntegerNode);
+  if (integers.length === 0) return sharedFloatWriter(numbers.filter(isFloat));
 
-    const uppercaseHex = radixInfo.radix === 16 && /[A-F]/.test(existingRaw);
-    let digits = value.toString(radixInfo.radix);
-    if (uppercaseHex) digits = digits.toUpperCase();
-    return radixInfo.prefix + (period ? groupDigits(digits, period) : digits);
+  const style = sharedIntegerStyle(integers);
+  return style && (number => isIntegerNode(number) ? renderInteger(number.value, style) : undefined);
+}
+
+/** Collects the original integers and floats of an array, including the ones in nested arrays. */
+function numbersInArray(array: InlineArray, sourceValues: SourceArrayValues): (IntegerNode | FloatNode)[] {
+  const values = sourceValues.get(array) ?? array.items.map(({ item }) => item);
+  return values.flatMap(value =>
+    isInlineArray(value) ? numbersInArray(value, sourceValues) : isIntegerNode(value) || isFloat(value) ? [value] : []
+  );
+}
+
+/**
+ * Writes the numbers of an item added to an array in the style of the ones
+ * already there, so `[1_000, 2_000]` gains `3_000` and `[[1_000], [2_000]]`
+ * gains `[3_000]`. Returns how much the last line of the item widened.
+ */
+function styleNumbersInItem(added: InlineItem, writeNumber: NumberWriter): number {
+  const value = added.item;
+  let widthDelta = 0;
+
+  if (isIntegerNode(value) || isFloat(value)) {
+    const raw = writeNumber(value) ?? value.raw;
+    widthDelta = raw.length - value.raw.length;
+    value.raw = raw;
+    // A whole number added to `[1.0, 2.0]` is now written as a float.
+    if (raw.includes('.')) (value as TreeNode).type = NodeType.Float;
+  } else if (isInlineArray(value)) {
+    let line = value.loc.start.line;
+    for (const nested of value.items) {
+      // Only what follows on the same line has to make room for the wider numbers.
+      if (nested.loc.start.line !== line) widthDelta = 0;
+      shiftNode(nested, { lines: 0, columns: widthDelta }, { first_line_only: true });
+      const nestedDelta = styleNumbersInItem(nested, writeNumber);
+      widthDelta = nested.loc.end.line === nested.loc.start.line ? widthDelta + nestedDelta : nestedDelta;
+      line = nested.loc.end.line;
+    }
+    if (value.loc.end.line !== line) widthDelta = 0;
   }
 
-  if (period) {
-    const negative = typeof value === 'bigint' ? value < 0n : value < 0;
-    const abs = negative ? value.toString().slice(1) : value.toString();
-    return (negative ? '-' : '') + groupDigits(abs, period);
-  }
-
-  return undefined;
+  value.loc.end.column += widthDelta;
+  // The item can share its location object with the value it wraps.
+  if (added.loc.end !== value.loc.end) added.loc.end.column += widthDelta;
+  return widthDelta;
 }
 
 /**
@@ -1179,14 +1337,13 @@ function renderIntegerLike(value: number | bigint, existingRaw: string): string 
  * 
  * @param existing - The existing node with formatting to preserve
  * @param replacement - The replacement node to apply formatting to
+ * @param format - Formatting preferences that the existing node does not settle
  */
-function preserveFormatting(
-  existing: Value,
-  replacement: Value,
-  escapeSequenceUpperCase = true,
-  minimumTimeDecimals = 0
-): void {
-  
+function preserveFormatting(existing: Value, replacement: Value, format: TomlFormat): void {
+  const { escapeSequenceUpperCase } = format;
+  const minimumTimeDecimals = format.minimumTimeDecimals ?? 0;
+  const minimumDecimals = format.minimumDecimals ?? 0;
+
   // Preserve string format (handles basic, literal, multiline in all variants)
   if (isString(existing) && isString(replacement)) {
     const newString = generateString(replacement.value, existing.raw, escapeSequenceUpperCase);
@@ -1244,7 +1401,7 @@ function preserveFormatting(
       && Number.isNaN(existing.value) && Number.isNaN(replacement.value)) {
     const existingFloat = existing as FloatNode;
     const replacementFloat = replacement as FloatNode;
-    if (existingFloat.nanSign) {
+    if (existingFloat.nanSign && !isNegativeNan(replacementFloat.value)) {
       // Existing had a sign (+ or -), replacement has none (canonical NaN).
       // Preserve the signed style: always use '+' for positive/unsigned.
       replacementFloat.nanSign = '+';
@@ -1253,17 +1410,14 @@ function preserveFormatting(
     // If existing had no sign and replacement has no sign, leave as-is (nan)
   }
 
-  // Preserve integer literal formatting (underscore grouping and radix prefix)
+  // Preserve integer literal formatting (grouping, radix prefix, zero padding and plus sign)
   // when an integer is replaced by another integer. `1_000_000 -> 10000` keeps
   // the grouping and becomes `10_000`; `0xFF -> 256` stays hexadecimal `0x100`.
   if (isIntegerNode(existing) && replacement.type === NodeType.Integer) {
     const existingInt = existing as IntegerNode;
-    const newRaw = renderIntegerLike(replacement.value, existingInt.raw);
-    if (newRaw !== undefined) {
-      const replacementInt = replacement as IntegerNode;
-      replacementInt.raw = newRaw;
-      replacementInt.loc.end.column = replacementInt.loc.start.column + newRaw.length;
-    }
+    const replacementInt = replacement as IntegerNode;
+    replacementInt.raw = renderInteger(replacement.value, integerStyleOf(existingInt.raw));
+    replacementInt.loc.end.column = replacementInt.loc.start.column + replacementInt.raw.length;
   }
 
   // Preserve number formatting when replacing an existing float:
@@ -1279,7 +1433,6 @@ function preserveFormatting(
     if (typeof value === 'number') {
       const { hasExponent, fractionLength, isRound } = analyzeFloatStyle(existingFloat.raw);
       const valueIsIntegral = Number.isInteger(value) && !Object.is(value, -0);
-      const replacementDecimals = decimalPlacesOfRaw(replacement.raw);
 
       let newRaw: string | undefined;
       // `inf`, `nan` and `-0` carry no exponent component: their generated raw
@@ -1288,12 +1441,18 @@ function preserveFormatting(
       // sign of the zero.
       if (hasExponent && Number.isFinite(value) && !Object.is(value, -0)) {
         const uppercaseExponent = existingFloat.raw.includes('E');
-        const minDecimals = valueIsIntegral
-          ? Math.max(isRound ? fractionLength : 0, replacementDecimals)
-          : replacementDecimals;
-        newRaw = renderExponentNotation(value, minDecimals, uppercaseExponent);
+        // `1.0e10 -> 2e-11` is no whole number, but its mantissa is, so the `.0` stays.
+        const isWhole = valueIsIntegral || !value.toExponential().includes('.');
+        const minDecimals = isWhole && isRound ? fractionLength : 0;
+        newRaw = renderExponentNotation(value, Math.max(minDecimals, minimumDecimals), uppercaseExponent);
       } else if (valueIsIntegral && isRound) {
-        newRaw = value.toFixed(Math.max(fractionLength, replacementDecimals));
+        newRaw = renderWholeFloat(value, Math.max(fractionLength, minimumDecimals));
+      }
+
+      // A float that stays a float keeps its signs and digit grouping.
+      if (newRaw === undefined && replacement.type === NodeType.Float) newRaw = replacement.raw;
+      if (newRaw !== undefined && Number.isFinite(value) && Number.isFinite(existingFloat.value)) {
+        newRaw = styleFloat(newRaw, value, floatStyleOf(existingFloat.raw));
       }
 
       if (newRaw !== undefined) {
@@ -1382,6 +1541,14 @@ function applyChanges(
   // path keeps separate parent AOT entries distinct, while a nested key like [[a.b]] still
   // carries enough information to be re-materialised as `a.b = []`.
   const emptiedAotKeys = new Map<string, Path>();
+  // How to write the numbers added to each array, from the ones it held before.
+  const sharedNumberWriters = new WeakMap<InlineArray, NumberWriter | undefined>();
+  const sourceArrayValues: SourceArrayValues = new WeakMap();
+  if (changes.some(isAdd)) {
+    traverse(original, {
+      InlineArray: array => { sourceArrayValues.set(array, array.items.map(({ item }) => item)); }
+    });
+  }
 
   // Tables materialised in-place during this patch (R2 extension).  After
   // applyWrites, fix up their line position to remove spurious blank lines
@@ -2344,6 +2511,13 @@ function applyChanges(
       }
 
       if (isInlineArray(parent)) {
+        // Read once per array, from its original values.
+        if (!sharedNumberWriters.has(parent)) {
+          sharedNumberWriters.set(parent, sharedNumberWriter(parent, sourceArrayValues));
+        }
+        const writeNumber = sharedNumberWriters.get(parent);
+        if (writeNumber && isInlineItem(child)) styleNumbersInItem(child, writeNumber);
+
         const rowNode = tryFindByPath(original, parent_path);
         const rowContainer = tryFindByPath(original, parent_path.slice(0, -1));
         if (rowNode && isKeyValue(rowNode) && rowContainer) {
@@ -2838,7 +3012,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existing.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existing.value, replacement.value, format);
         if (containerParent) {
           preserveAlignedInlineCommentColumn(containerParent, existing, existing.value, replacement.value);
         }
@@ -2858,7 +3032,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3000,7 +3174,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existingKeyValue.value, replacement.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existingKeyValue.value, replacement.value, format);
         parent = existingKeyValue;
         existing = existingKeyValue.value;
         replacement = replacement.value;
@@ -3013,7 +3187,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3090,7 +3264,7 @@ function applyChanges(
         }
 
         // Preserve formatting and edit the value within
-        preserveFormatting(existingKV.value, replacement.item.value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        preserveFormatting(existingKV.value, replacement.item.value, format);
         parent = existingKV;
         existing = existingKV.value;
         replacement = replacement.item.value;
@@ -3106,7 +3280,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3462,12 +3636,14 @@ function applyChanges(
         }
       }
 
-      // When replacing an InlineItem that wraps a scalar (e.g. editing a
+      // When replacing an InlineItem that wraps a primitive (e.g. editing a
       // string inside a nested array), preserve the existing item's comma
       // flag so the replacement doesn't introduce an unwanted trailing comma.
       if (isInlineItem(existing) && isInlineItem(replacement)) {
-        if (isString(existing.item) && isString(replacement.item)) {
-          preserveFormatting(existing.item, replacement.item, format.escapeSequenceUpperCase, format.minimumTimeDecimals ?? 0);
+        if ((isString(existing.item) && isString(replacement.item)) ||
+            (isIntegerNode(existing.item) && isIntegerNode(replacement.item)) ||
+            (isFloat(existing.item) && (isFloat(replacement.item) || isIntegerNode(replacement.item)))) {
+          preserveFormatting(existing.item, replacement.item, format);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
             end: { ...replacement.item.loc.end }
