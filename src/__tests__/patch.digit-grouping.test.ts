@@ -478,3 +478,31 @@ describe('fraction and exponent digit grouping', () => {
     expect(result).toEqual('a = 2.0_0e3\n');
   });
 });
+
+describe('leading zeros in an exponent', () => {
+  test.each<[label: string, existing: string, value: number, expected: string]>([
+    ['are kept', '1e05', 2e6, '2e06'],
+    ['are kept after a minus sign', '1e-05', 2e-6, '2e-06'],
+    ['are kept after a plus sign', '1e+05', 2e6, '2e+06'],
+    ['are kept when the exponent changes sign', '1e-05', 2e6, '2e06'],
+    ['are kept with an uppercase E and decimals', '1.50E05', 2.25e6, '2.25E06'],
+    ['are replaced when more digits are needed', '1e005', 2e10, '2e010'],
+    ['are added when fewer digits are needed', '1e010', 2e5, '2e005'],
+    ['are kept when the exponent becomes zero', '1e05', 2, '2e00'],
+    ['are dropped when none is left to replace', '1e05', 2e100, '2e100'],
+    ['are not added when the original has none', '1e10', 2e5, '2e5'],
+    ['are not added to a single zero', '1e0', 2e10, '2e10'],
+    ['are kept with underscore grouping', '1e0_005', 2e10, '2e0_010'],
+  ])('%s: %s changed to %d', (_label, existing, value, expected) => {
+    const result = patch(`rate = ${existing} # note\n`, { rate: value });
+    expect(result).toBe(`rate = ${expected} # note\n`);
+    expect(parse(result)).toEqual({ rate: value });
+  });
+
+  test('are kept in floats edited inside an array', () => {
+    const updated = { rates: [2e6, 2e10] };
+    const result = patch('rates = [1e05, 1e010]\n', updated);
+    expect(result).toBe('rates = [2e06, 2e010]\n');
+    expect(parse(result)).toEqual(updated);
+  });
+});

@@ -208,7 +208,8 @@ kept:
 - **A radix prefix for a negative value.** TOML prefixed integers cannot carry a sign, so a `0xff`
   source edited to a negative number falls back to decimal (`-5`). The full `patch()` does the same.
 - **Leading zeros.** `a = 0x00ff` edited to `254` comes back as `0xfe`; the full `patch()` keeps the
-  width and returns `0x00fe`.
+  width and returns `0x00fe`. The same goes for exponents: `a = 1e05` edited to `2e6` comes back as
+  `2e6`, while the full `patch()` returns `2e06`.
 - **An explicit plus sign.** `a = +5` edited to `6` comes back as `6`; the full `patch()` returns `+6`.
 
 ### 4. Escape sequences are always uppercase

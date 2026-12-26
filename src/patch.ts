@@ -1204,6 +1204,8 @@ function sharedIntegerStyle(integers: IntegerNode[]): IntegerStyle | undefined {
 interface FloatStyle {
   plusSign: boolean;
   exponentPlusSign: boolean;
+  /** Minimum number of exponent digits, for exponents written with leading zeros. */
+  minimumExponentDigits: number;
   /** Group sizes of each part, or undefined without separators. */
   integerSizes?: readonly number[];
   fractionSizes?: readonly number[];
@@ -1223,6 +1225,7 @@ function floatStyleOf(raw: string): FloatStyle {
   return {
     plusSign: sign === '+',
     exponentPlusSign: exponentSign === '+',
+    minimumExponentDigits: zeroPaddedWidthOf(exponent),
     integerSizes: inferIntegerGrouping(integer),
     fractionSizes: inferFractionGrouping(fraction),
     exponentSizes: inferIntegerGrouping(exponent),
@@ -1240,7 +1243,8 @@ function styleFloat(raw: string, value: number, style: FloatStyle): string {
   }
   if (parts.marker) {
     const exponentSign = parts.exponentSign || (style.exponentPlusSign ? '+' : '');
-    styled += parts.marker + exponentSign + group(parts.exponent, style.exponentSizes);
+    const exponent = parts.exponent.padStart(style.minimumExponentDigits, '0');
+    styled += parts.marker + exponentSign + group(exponent, style.exponentSizes);
   }
   return styled;
 }
@@ -1259,6 +1263,7 @@ function sharedFloatWriter(floats: FloatNode[]): NumberWriter | undefined {
   const style: FloatStyle = {
     plusSign: positives.length > 0 && positives.every(({ sign }) => sign === '+'),
     exponentPlusSign: false,
+    minimumExponentDigits: 0,
     integerSizes: sharedIntegerGrouping(parts.map(({ integer }) => integer)),
     fractionSizes: sharedFractionGrouping(parts.map(({ fraction }) => fraction)),
   };
