@@ -878,7 +878,7 @@ test('should fall back to regular multiline when patching line-continuation stri
   expect(parse(patched).description.text).toEqual('  hello world');
 });
 
-test('should fall back to regular multiline when patching line-continuation string with trailing whitespace mismatch', () => {
+test('should keep the trailing spaces of the new value when patching line-continuation string', () => {
   const existing =
     '[description]\n' +
     'text = """\\' + '\n' +
@@ -886,16 +886,14 @@ test('should fall back to regular multiline when patching line-continuation stri
     '  jumps over the lazy dog."""\n';
 
   const value = parse(existing);
-  // Original tail has trailingWs = '' (no trailing space before """).
-  // Adding trailing spaces to the new value would be lost because the reassembly
-  // inherits the original tail's trailingWs, silently dropping the trailing spaces.
+  // The original last line has no trailing space, but the new value does
   value.description.text = 'hello world  ';
   const patched = patch(existing, value);
 
-  // Falls back to regular multiline to preserve the trailing spaces
   expect(patched).toEqual(
     '[description]\n' +
-    'text = """hello world  """\n'
+    'text = """\\\n' +
+    '  hello world  """\n'
   );
   expect(parse(patched).description.text).toEqual('hello world  ');
 });
@@ -964,9 +962,8 @@ test('should preserve line-continuation when trailing space count matches origin
   expect(parse(patched).tbl.val).toEqual('Goodbye ');
 });
 
-test('should fall back when removing trailing space from value that originally had one', () => {
-  // Original value has a trailing space ("Hello "). Patching to a value without
-  // trailing space would still inject the original tail's trailingWs, corrupting the value.
+test('should keep the layout when removing trailing space from value that originally had one', () => {
+  // Original value has a trailing space ("Hello "), but the new value does not
   const existing =
     'tbl = {\n' +
     '       val = """\\' + '\n' +
@@ -980,10 +977,11 @@ test('should fall back when removing trailing space from value that originally h
   value.tbl.val = 'Goodbye';
   const patched = patch(existing, value);
 
-  // Falls back to regular multiline — otherwise tail trailingWs would add a space
   expect(patched).toEqual(
     'tbl = {\n' +
-    '       val = """Goodbye"""\n' +
+    '       val = """\\\n' +
+    '       Goodbye\\\n' +
+    '       """\n' +
     '}\n'
   );
   expect(parse(patched).tbl.val).toEqual('Goodbye');
@@ -1819,12 +1817,24 @@ describe('Exact spaces around line ending backslashes', () => {
   });
 
   test('should fall back to the regular formatting when the original layout changes the value', () => {
-    // The last line ends with a tab, which is not part of the new value
-    const existing = 'text = """\\\n  one \\\n  two\t"""\n';
+    // The newline and spaces before the closing delimiter are not part of the new value
+    const existing = 'text = """\n  one \\\n  two\n  """\n';
 
-    const text = 'one three ';
+    const text = 'one 2';
     const patched = patch(existing, { text });
-    expect(patched).toEqual('text = """one three """\n');
+    expect(patched).toEqual('text = """\none 2"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test.each([
+    ['when the last line is edited', 'one \\\n  two', 'one 2  ', 'one \\\n  2  '],
+    ['when only the trailing spaces change', 'one \\\n  two', 'one two  ', 'one \\\n  two  '],
+    ['when the last line is removed', 'one  \\\n  two', 'one  ', 'one  '],
+    ['when the first line is edited', 'one \\\n  two', '1 two  ', '1 \\\n  two  '],
+    ['when real line breaks are kept', 'one \\\n  two\nthree', 'one 2  \n3 ', 'one 2  \n3 '],
+  ])('should end the lines with the trailing spaces of the new value %s', (_, body, text, newBody) => {
+    const patched = patch(`text = """\\\n  ${body}"""\n`, { text });
+    expect(patched).toEqual(`text = """\\\n  ${newBody}"""\n`);
     expect(parse(patched)).toEqual({ text });
   });
 
