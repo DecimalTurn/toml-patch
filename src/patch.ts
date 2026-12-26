@@ -20,6 +20,7 @@ import {
   isInlineTable,
   isInlineItem,
   isString,
+  String as StringNode,
   isBoolean,
   isComment,
   isInteger as isIntegerNode,
@@ -54,6 +55,7 @@ import { applyKeyOrderMoves } from './update-order';
 import { generateInlineItem, generateTable, generateTableArray, generateString, generateKey, generateKeyValue, generateComment } from './generate';
 import { IS_BARE_KEY, createNewlineScanState } from './tokenizer';
 import { escapeStringContent } from './escape-preference';
+import { parseString } from './parse-string';
 import { countTrailingNewlines, resolveTomlFormat } from './toml-format';
 import { arrayHadTrailingCommas, tableHadTrailingCommas, postInlineItemRemovalAdjustment, calculateTableDepth, normalizeGeneratedInlineContainerRows, normalizeInlineContainerRows } from './formatter';
 import { DateFormatHelper, padFractionalSeconds } from './date-format';
@@ -1501,6 +1503,23 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
 }
 
 /**
+ * Checks whether writing a string with the line ending of the document changes its value.
+ * Newlines written as escape sequences and the ones that are only layout are not affected.
+ */
+function isChangedByNewLine({ raw, value }: StringNode, newLine: string): boolean {
+  return raw.includes('\n') && parseString(raw.replace(/\r\n|\n/g, newLine)) !== value;
+}
+
+/** Formats a path for a warning, e.g. `servers[0].name`. */
+function formatPathForWarning(path: Path): string {
+  return path.reduce<string>((formatted, part) => {
+    if (typeof part === 'number') return `${formatted}[${part}]`;
+    const key = IS_BARE_KEY.test(part) ? part : JSON.stringify(part);
+    return formatted ? `${formatted}.${key}` : key;
+  }, '');
+}
+
+/**
  * Applies a list of changes to the original TOML document CST while preserving formatting and structure.
  * 
  * This function processes different types of changes (Add, Edit, Remove, Move, Rename) and applies them
@@ -2143,7 +2162,17 @@ function applyChanges(
     entry: TableArray;
   } | undefined;
 
+  // Edited strings whose value changes because the output uses a single line ending.
+  const keysWithNormalizedNewlines = new Set<string>();
+
   changes.forEach(change => {
+    const preserveValueFormatting = (existing: Value, replacement: Value) => {
+      preserveFormatting(existing, replacement, format);
+      if (isString(replacement) && isChangedByNewLine(replacement, format.newLine)) {
+        keysWithNormalizedNewlines.add(formatPathForWarning(change.path));
+      }
+    };
+
     const parentPath = isAdd(change) ? change.path.slice(0, -1) : undefined;
     const aotAddPathKey = parentPath &&
       isInteger(last(change.path)) &&
@@ -3012,7 +3041,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existing.value, replacement.value, format);
+        preserveValueFormatting(existing.value, replacement.value);
         if (containerParent) {
           preserveAlignedInlineCommentColumn(containerParent, existing, existing.value, replacement.value);
         }
@@ -3032,7 +3061,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format);
+              preserveValueFormatting(existing as Value, replacement as Value);
             }
           }
         }
@@ -3174,7 +3203,7 @@ function applyChanges(
           }
         }
 
-        preserveFormatting(existingKeyValue.value, replacement.value, format);
+        preserveValueFormatting(existingKeyValue.value, replacement.value);
         parent = existingKeyValue;
         existing = existingKeyValue.value;
         replacement = replacement.value;
@@ -3187,7 +3216,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format);
+              preserveValueFormatting(existing as Value, replacement as Value);
             }
           }
         }
@@ -3264,7 +3293,7 @@ function applyChanges(
         }
 
         // Preserve formatting and edit the value within
-        preserveFormatting(existingKV.value, replacement.item.value, format);
+        preserveValueFormatting(existingKV.value, replacement.item.value);
         parent = existingKV;
         existing = existingKV.value;
         replacement = replacement.item.value;
@@ -3280,7 +3309,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveFormatting(existing as Value, replacement as Value, format);
+              preserveValueFormatting(existing as Value, replacement as Value);
             }
           }
         }
@@ -3643,7 +3672,7 @@ function applyChanges(
         if ((isString(existing.item) && isString(replacement.item)) ||
             (isIntegerNode(existing.item) && isIntegerNode(replacement.item)) ||
             (isFloat(existing.item) && (isFloat(replacement.item) || isIntegerNode(replacement.item)))) {
-          preserveFormatting(existing.item, replacement.item, format);
+          preserveValueFormatting(existing.item, replacement.item);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
             end: { ...replacement.item.loc.end }
@@ -4883,6 +4912,14 @@ function applyChanges(
       replace(original, keyOwner, parentKey, replacementKey);
     }
   });
+
+  if (keysWithNormalizedNewlines.size > 0) {
+    console.warn(
+      `toml-patch: Line endings in new values were normalized to ` +
+      `${format.newLine === '\r\n' ? 'CRLF' : 'LF'} to match the document ` +
+      `(keys: ${[...keysWithNormalizedNewlines].join(', ')})`
+    );
+  }
 
   applyWrites(original);
 

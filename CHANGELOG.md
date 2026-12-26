@@ -9,6 +9,10 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+### Changed
+
+- Patching (full): warn when the line endings in a new value are normalized to match the document, since the value then reads back differently.
+
 ### Fixed
 
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])

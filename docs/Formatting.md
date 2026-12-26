@@ -61,6 +61,10 @@ format.newLine = '\n';
 format.newLine = '\r\n';
 ```
 
+When patching, real line breaks inside multiline strings also use this line ending. If that changes a
+value you are writing, for example `\n` in a document that uses CRLF, `patch()` logs a warning that
+lists the affected keys.
+
 ### `trailingNewline`
 
 - **Type:** `number`
