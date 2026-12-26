@@ -44,14 +44,15 @@ describe('patching a CRLF document with a value containing a bare LF', () => {
     });
 
     test('in a string that cannot keep its line-ending backslashes', () => {
-      // A leading space would be trimmed in the original layout, so regular formatting is used
-      const patched = patch(existing, { ...parse(existing), continued: ' new\nvalue' });
+      // The original layout ends with a line break that is not in the new value, so regular
+      // formatting is used
+      const patched = patch(existing, { ...parse(existing), closed: 'new\nvalue' });
 
       expect(patched).toEqual(replaceInFixture(
-        ['continued = """\\', '  old \\', '  text"""'],
-        ['continued = """ new', 'value"""']
+        ['closed = """', 'old \\', '  text', '"""'],
+        ['closed = """', 'new', 'value"""']
       ));
-      expect(parse(patched).continued).toEqual(' new\r\nvalue');
+      expect(parse(patched).closed).toEqual('new\r\nvalue');
     });
   });
 

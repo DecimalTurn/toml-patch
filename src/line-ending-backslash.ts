@@ -69,7 +69,7 @@ function findPositionsInsideEscapes(escaped: string): Set<number> {
  *   May contain real newline characters; this function handles their encoding.
  * @param newlineChar - The newline character to use (`'\n'` or `'\r\n'`).
  * @returns The reconstructed raw TOML string, or `null` if the value cannot be
- *   represented in line-continuation format (e.g. values with leading spaces
+ *   represented in line-continuation format (e.g. values with only whitespace
  *   after a `"""\<NL>` opening).
  */
 export function rebuildLineContinuation(
@@ -183,16 +183,18 @@ export function rebuildLineContinuation(
     !seg.hasBackslash && i < contentSegments.length - 1
   );
 
-  // In `"""<NL>` and `"""content` modes, the first-line indent is part of the value, so
-  // derive it from the new value's own leading whitespace and let packing see only
-  // "content". In `"""\<NL>` mode the indent is trimmed by the line-continuation, so any
-  // leading space in the value must be rejected.
+  // TOML only trims the whitespace after a line-ending backslash, so the leading whitespace
+  // of the value has to come before the first one. In `"""\<NL>` mode it goes on the opening
+  // line. In the other modes, it is the indent of the first line.
+  const leadingWhitespace = escaped.match(/^[\t ]*/)?.[0] ?? '';
   const isFirstIndentContent = openingPrefix !== `${delimiter}\\${newlineChar}`;
-  const newFirstIndent = isFirstIndentContent && contentSegments.length > 0
-    ? escaped.match(/^[\t ]*/)?.[0] ?? ''
-    : '';
+  if (!isFirstIndentContent && leadingWhitespace.length > 0) {
+    // Without any text, a regular string is clearer
+    if (leadingWhitespace.length === escaped.length) return null;
+    openingPrefix = `${delimiter}${leadingWhitespace}\\${newlineChar}`;
+  }
   const getOriginalLineIndent = (index: number): string =>
-    isFirstIndentContent && index === 0 ? newFirstIndent : contentSegments[index].indent;
+    isFirstIndentContent && index === 0 ? leadingWhitespace : contentSegments[index].indent;
 
   // Helper: greedy word-packer. Splits content at whitespace boundaries to honour
   // maxLength, appending the whitespace run as trailing ws before the line-continuation.
@@ -255,14 +257,9 @@ export function rebuildLineContinuation(
     isLiteralLineBreakPath = true;
     const logicalLines = escaped.split(newlineChar);
 
-    // Guard: first logical line's content must not start with a space after stripping
-    // the structural first-line indent.
-    const firstLineInput = logicalLines[0].slice(newFirstIndent.length);
-    if (firstLineInput.length > 0 && firstLineInput[0] === ' ') return null;
-
     for (let li = 0; li < logicalLines.length; li++) {
       const rawLine = logicalLines[li];
-      const adjusted = li === 0 ? rawLine.slice(newFirstIndent.length) : rawLine;
+      const adjusted = li === 0 ? rawLine.slice(leadingWhitespace.length) : rawLine;
       const logicalLineIndent = adjusted.match(/^[\t ]*/)?.[0] ?? '';
       const logicalLineContent = adjusted.slice(logicalLineIndent.length);
       const packedLines = packContent(logicalLineContent);
@@ -287,10 +284,7 @@ export function rebuildLineContinuation(
     const packInput = escaped
       .replace(/\r\n/g, '\\r\\n')
       .replace(/\n/g, '\\n')
-      .slice(newFirstIndent.length);
-
-    // Guard: leading space would be silently consumed by LC indent mechanics.
-    if (packInput[0] === ' ') return null;
+      .slice(leadingWhitespace.length);
 
     // ── Prefix + suffix preservation ────────────────────────────────────────────
     // Identify unchanged leading and trailing segments so only the genuinely changed

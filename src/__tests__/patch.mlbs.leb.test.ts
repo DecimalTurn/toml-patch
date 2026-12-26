@@ -857,7 +857,7 @@ test('should handle massive overflow from one segment to many words', () => {
   expect(parse(patched).description.text).toEqual('aa bb cc dd ee ff');
 });
 
-test('should fall back to regular multiline when patching line-continuation string with leading whitespace', () => {
+test('should put the leading spaces of the new value before the first backslash when patching line-continuation string', () => {
   const existing =
     '[description]\n' +
     'text = """\\' + '\n' +
@@ -865,15 +865,14 @@ test('should fall back to regular multiline when patching line-continuation stri
     '  jumps over the lazy dog."""\n';
 
   const value = parse(existing);
-  // Leading spaces cannot survive line-continuation format because the `"""\`
-  // continuation trims all whitespace (indent + content) on the first content line.
+  // Spaces after the first backslash would be trimmed, but the ones before it are kept
   value.description.text = '  hello world';
   const patched = patch(existing, value);
 
-  // Falls back to regular multiline to preserve the leading spaces
   expect(patched).toEqual(
     '[description]\n' +
-    'text = """  hello world"""\n'
+    'text = """  \\\n' +
+    '  hello world"""\n'
   );
   expect(parse(patched).description.text).toEqual('  hello world');
 });
@@ -898,7 +897,7 @@ test('should keep the trailing spaces of the new value when patching line-contin
   expect(parse(patched).description.text).toEqual('hello world  ');
 });
 
-test('should fall back to regular multiline when patching line-continuation string with both leading and trailing whitespace', () => {
+test('should keep the layout when patching line-continuation string with both leading and trailing whitespace', () => {
   const existing =
     '[description]\n' +
     'text = """\\' + '\n' +
@@ -911,7 +910,8 @@ test('should fall back to regular multiline when patching line-continuation stri
 
   expect(patched).toEqual(
     '[description]\n' +
-    'text = """  hello world  """\n'
+    'text = """  \\\n' +
+    '  hello world  """\n'
   );
   expect(parse(patched).description.text).toEqual('  hello world  ');
 });
@@ -935,9 +935,7 @@ test('should fall back to regular multiline when patching line-continuation stri
 });
 
 test('should preserve line-continuation when trailing space count matches original tail', () => {
-  // The original tail segment has trailingWs = ' ' (one space before \).
-  // A new value that also ends with exactly one space should stay in
-  // line-continuation format because the tail's trailingWs matches.
+  // The original last line and the new value both end with one space
   const existing =
     'tbl = {\n' +
     '       val = """\\' + '\n' +
@@ -1824,6 +1822,20 @@ describe('Exact spaces around line ending backslashes', () => {
     const patched = patch(existing, { text });
     expect(patched).toEqual('text = """\none 2"""\n');
     expect(parse(patched)).toEqual({ text });
+  });
+
+  test.each([
+    ['when nothing else changes', '  one two', '  one \\\n  two'],
+    ['when the last line is edited', '  one 2', '  one \\\n  2'],
+    ['when the value starts with a line break after the spaces', '  \n2', '  \\n2'],
+  ])('should add leading spaces before the first backslash %s', (_, text, newBody) => {
+    const existing = 'text = """\\\n  one \\\n  two"""\n';
+
+    const patched = patch(existing, { text });
+    expect(patched).toEqual(`text = """  \\\n${newBody}"""\n`);
+    expect(parse(patched)).toEqual({ text });
+    // Removing the spaces restores the original opening
+    expect(patch(patched, { text: 'one two' })).toMatch(/^text = """\\\n/);
   });
 
   test.each([
