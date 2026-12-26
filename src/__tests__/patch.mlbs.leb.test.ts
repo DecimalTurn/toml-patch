@@ -1768,3 +1768,73 @@ describe('Last line matching the end of an escape sequence in LEB strings', () =
     expect(parse(patched)).toEqual({ text: newText });
   });
 });
+
+// https://github.com/DecimalTurn/toml-patch/issues/359
+describe('Exact spaces around line ending backslashes', () => {
+  test('should keep every space between an edited middle line and the unchanged last line', () => {
+    const existing = 'text = """one \\\n  two  \\\n  three"""\n';
+
+    const text = 'one 2  three';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """one \\\n  2  \\\n  three"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should not keep the spaces of a whitespace-only first line when the new value has none', () => {
+    const existing = 'text = """  \\\none"""\n';
+
+    const text = 'two';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\\\ntwo"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should keep the spaces of a whitespace-only first line when the new value has them', () => {
+    const existing = 'text = """  \\\none"""\n';
+
+    const text = '  two';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """  \\\ntwo"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test.each([
+    ['directly after the delimiter', ''],
+    ['after a leading newline', '\n'],
+  ])('should update the leading spaces of an unchanged first line %s', (_, opening) => {
+    const existing = `text = """${opening}  one \\\n  two"""\n`;
+
+    {
+      const text = 'one three';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual(`text = """${opening}one \\\n  three"""\n`);
+      expect(parse(patched)).toEqual({ text });
+    }
+    {
+      const text = '    one two';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual(`text = """${opening}    one \\\n  two"""\n`);
+      expect(parse(patched)).toEqual({ text });
+    }
+  });
+
+  test('should fall back to the regular formatting when the original layout changes the value', () => {
+    // The last line ends with a tab, which is not part of the new value
+    const existing = 'text = """\\\n  one \\\n  two\t"""\n';
+
+    const text = 'one three ';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """one three """\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should fall back to the regular formatting when the original layout is not valid TOML', () => {
+    // Keeping the layout would leave a backslash directly in front of the closing delimiter
+    const existing = 'text = """\n  \\\none\\\n  \\\n  """\n';
+
+    const text = 'one';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\none"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+});

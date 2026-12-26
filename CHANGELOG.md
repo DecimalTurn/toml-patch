@@ -12,6 +12,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 ### Fixed
 
 - Patching (full): avoid corrupting escape sequences when editing multiline strings that use line-ending backslashes. ([#357])
+- Patching (full): stop losing or adding spaces when editing multiline strings that use line-ending backslashes. ([#359])
 - Stringify and patching (full): writing values with around 800 or more levels of nested inline tables or arrays no longer throws "Maximum call stack size exceeded" at the default stack size. ([#358])
 - Patching (full+lite): distinguish date values from strings with matching text when detecting array edits and reorders. ([#360])
 - Patching (full): preserve mixed underscore group sizes in edited integers (`53_49_221` -> `99_99_999`) instead of repeating the size of the rightmost group. ([#362])
@@ -618,6 +619,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#355]: https://github.com/DecimalTurn/toml-patch/pull/355
 [#357]: https://github.com/DecimalTurn/toml-patch/pull/357
 [#358]: https://github.com/DecimalTurn/toml-patch/pull/358
+[#359]: https://github.com/DecimalTurn/toml-patch/issues/359
 [#360]: https://github.com/DecimalTurn/toml-patch/pull/360
 [#362]: https://github.com/DecimalTurn/toml-patch/pull/362
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1

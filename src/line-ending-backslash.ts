@@ -183,13 +183,16 @@ export function rebuildLineContinuation(
     !seg.hasBackslash && i < contentSegments.length - 1
   );
 
-  const isLeadingNewlineOpening = openingPrefix === `${delimiter}${newlineChar}`;
-  // In `"""<NL>` mode, derive the first-line indent from the value's own leading
-  // whitespace so packing sees only "content". In `"""\<NL>` mode there is no
-  // structural indent, so any leading space in the value must be rejected.
-  const newFirstIndent = isLeadingNewlineOpening && contentSegments.length > 0
+  // In `"""<NL>` and `"""content` modes, the first-line indent is part of the value, so
+  // derive it from the new value's own leading whitespace and let packing see only
+  // "content". In `"""\<NL>` mode the indent is trimmed by the line-continuation, so any
+  // leading space in the value must be rejected.
+  const isFirstIndentContent = openingPrefix !== `${delimiter}\\${newlineChar}`;
+  const newFirstIndent = isFirstIndentContent && contentSegments.length > 0
     ? escaped.match(/^[\t ]*/)?.[0] ?? ''
     : '';
+  const getOriginalLineIndent = (index: number): string =>
+    isFirstIndentContent && index === 0 ? newFirstIndent : contentSegments[index].indent;
 
   // Helper: greedy word-packer. Splits content at whitespace boundaries to honour
   // maxLength, appending the whitespace run as trailing ws before the line-continuation.
@@ -360,7 +363,7 @@ export function rebuildLineContinuation(
           // 1. Emit preserved prefix lines verbatim (all have continuation backslash).
           for (let i = 0; i < preservedCount; i++) {
             const seg = contentSegments[i];
-            rebuiltLines.push(`${seg.indent}${seg.content}${seg.trailingWs}\\`);
+            rebuiltLines.push(`${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
             if (i < preservedCount - 1 && i < blankGroups.length && blankGroups[i].length > 0) {
               for (const bl of blankGroups[i]) rebuiltLines.push(bl);
             }
@@ -370,6 +373,9 @@ export function rebuildLineContinuation(
           //    because the suffix follows).
           if (middleInput.length > 0) {
             const midLines = packContent(middleInput);
+            // packContent drops trailing spaces, but here they separate the middle from the
+            // suffix, so they are part of the value.
+            midLines[midLines.length - 1] += middleInput.match(/ *$/)?.[0] ?? '';
             const joinedMid = midLines.join('');
             const hasEncodedNewlines = /(?<!\\)\\n/.test(joinedMid);
             // Blank group bridging last prefix segment and first middle line.
@@ -384,10 +390,9 @@ export function rebuildLineContinuation(
               const origIdx = preservedCount + j;
               const origSeg = origIdx < contentSegments.length ? contentSegments[origIdx] : null;
               const indent = origSeg
-                ? (isLeadingNewlineOpening && origIdx === 0 ? newFirstIndent : origSeg.indent)
+                ? getOriginalLineIndent(origIdx)
                 : contProto.indent;
-              const trailing = newContent.length > 0 && /\s$/.test(newContent) ? '' : (middleInput.endsWith(' ') ? ' ' : '');
-              rebuiltLines.push(`${indent}${newContent}${trailing}\\`);
+              rebuiltLines.push(`${indent}${newContent}\\`);
               if (j < midLines.length - 1 && !hasEncodedNewlines) {
                 const bgIdx = preservedCount + j;
                 if (bgIdx < blankGroups.length && blankGroups[bgIdx].length > 0) {
@@ -424,8 +429,8 @@ export function rebuildLineContinuation(
               }
             }
             rebuiltLines.push(isTail
-              ? `${seg.indent}${seg.content}${seg.trailingWs}${seg.hasBackslash && seg.content !== '' ? '\\' : ''}`
-              : `${seg.indent}${seg.content}${seg.trailingWs}\\`);
+              ? `${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}${seg.hasBackslash && seg.content !== '' ? '\\' : ''}`
+              : `${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
           }
 
           const useClosingIndentEarly = hasClosingIndent && !(tailProto.hasBackslash && tailProto.content === '');
@@ -448,7 +453,7 @@ export function rebuildLineContinuation(
         // Emit preserved original continuation lines verbatim.
         for (let i = 0; i < preservedCount; i++) {
           const seg = contentSegments[i];
-          rebuiltLines.push(`${seg.indent}${seg.content}${seg.trailingWs}\\`);
+          rebuiltLines.push(`${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
           // Emit blank groups that fall between preserved segments.
           if (i < preservedCount - 1 && i < blankGroups.length && blankGroups[i].length > 0) {
             for (const bl of blankGroups[i]) rebuiltLines.push(bl);
@@ -461,7 +466,7 @@ export function rebuildLineContinuation(
           const lastSeg = contentSegments[preservedCount - 1];
           const backslash = tailProto.hasBackslash && lastSeg.content !== '' ? '\\' : '';
           rebuiltLines[rebuiltLines.length - 1] =
-            `${lastSeg.indent}${lastSeg.content}${tailProto.trailingWs}${backslash}`;
+            `${getOriginalLineIndent(preservedCount - 1)}${lastSeg.content}${tailProto.trailingWs}${backslash}`;
         } else {
           // Pack only the remaining (changed) portion of the content.
           const newPackedLines = packContent(remainingInput);
@@ -478,7 +483,7 @@ export function rebuildLineContinuation(
             const origIdx = preservedCount + j;
             const origSeg = origIdx < contentSegments.length ? contentSegments[origIdx] : null;
             const indent = origSeg
-              ? (isLeadingNewlineOpening && origIdx === 0 ? newFirstIndent : origSeg.indent)
+              ? getOriginalLineIndent(origIdx)
               : (isLastNew ? tailProto.indent : contProto.indent);
             let trailing: string;
             let backslash: string;
@@ -521,13 +526,10 @@ export function rebuildLineContinuation(
     const isTailLike = isGlobalLast || isParaEnd;
 
     const origSeg = i < contentSegments.length ? contentSegments[i] : null;
-    // In `"""<NL>` mode the first segment's indent is part of the decoded value, so
-    // we use the new value's own leading whitespace (newFirstIndent) for i === 0,
-    // letting the value's leading whitespace differ from the original freely.
     const indent = isLiteralLineBreakPath && logicalLineStartIndices.has(i) && i > 0
       ? (logicalLineStartIndentByIndex.get(i) ?? '')
       : (origSeg
-        ? (isLeadingNewlineOpening && i === 0 ? newFirstIndent : origSeg.indent)
+        ? getOriginalLineIndent(i)
         : (isTailLike ? tailProto.indent : contProto.indent));
     const newContent = newContentLines[i];
 
