@@ -1814,16 +1814,6 @@ describe('Exact spaces around line ending backslashes', () => {
     }
   });
 
-  test('should fall back to the regular formatting when the original layout changes the value', () => {
-    // The newline and spaces before the closing delimiter are not part of the new value
-    const existing = 'text = """\n  one \\\n  two\n  """\n';
-
-    const text = 'one 2';
-    const patched = patch(existing, { text });
-    expect(patched).toEqual('text = """\none 2"""\n');
-    expect(parse(patched)).toEqual({ text });
-  });
-
   test.each([
     ['when nothing else changes', '  one two', '  one \\\n  two'],
     ['when the last line is edited', '  one 2', '  one \\\n  2'],
@@ -1857,6 +1847,79 @@ describe('Exact spaces around line ending backslashes', () => {
     const text = 'one';
     const patched = patch(existing, { text });
     expect(patched).toEqual('text = """\none"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+});
+
+// https://github.com/DecimalTurn/toml-patch/issues/368
+describe('Closing delimiter on its own line in LEB strings', () => {
+  test.each([
+    ['without a final newline', 'bye world', 'bye \\\n  world'],
+    ['without a final newline when the last line is edited', 'hello bob', 'hello \\\n  bob'],
+    ['without a final newline when nothing else changes', 'hello world', 'hello \\\n  world'],
+    ['with the same final newline', 'bye world\n', 'bye \\\n  world\n'],
+    ['with the same final newline when the last line is edited', 'hello bob\n', 'hello \\\n  bob\n'],
+    ['with a final blank line', 'bye world\n\n', 'bye \\\n  world\n\n'],
+    ['with spaces after the final newline', 'bye world\n  ', 'bye \\\n  world\n  '],
+  ])('should keep the layout for a new value %s', (_, text, newBody) => {
+    for (const opening of ['', '\n', '\\\n']) {
+      const existing = `text = """${opening}hello \\\n  world\n"""\n`;
+
+      const patched = patch(existing, { text });
+      expect(patched).toEqual(`text = """${opening}${newBody}"""\n`);
+      expect(parse(patched)).toEqual({ text });
+    }
+  });
+
+  test('should take the indent of the closing delimiter from the new value', () => {
+    const existing = 'text = """\n  hello \\\n  world\n  """\n';
+
+    {
+      const text = '  bye world\n  ';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual('text = """\n  bye \\\n  world\n  """\n');
+      expect(parse(patched)).toEqual({ text });
+    }
+    {
+      const text = '  bye world\n';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual('text = """\n  bye \\\n  world\n"""\n');
+      expect(parse(patched)).toEqual({ text });
+    }
+  });
+
+  test('should keep the delimiter on its own line when the last line ends with a backslash', () => {
+    const existing = 'text = """\nhello \\\n  world\\\n  """\n';
+
+    const text = 'bye world';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\nbye \\\n  world\\\n  """\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should keep the layout in a CRLF document', () => {
+    const existing = 'text = """\r\nhello \\\r\n  world\r\n"""\r\n';
+
+    {
+      const text = 'bye world';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual('text = """\r\nbye \\\r\n  world"""\r\n');
+      expect(parse(patched)).toEqual({ text });
+    }
+    {
+      const text = 'bye world\r\n';
+      const patched = patch(existing, { text });
+      expect(patched).toEqual('text = """\r\nbye \\\r\n  world\r\n"""\r\n');
+      expect(parse(patched)).toEqual({ text });
+    }
+  });
+
+  test('should escape a final newline that does not match the document', () => {
+    const existing = 'text = """\nhello \\\n  world\n"""\n';
+
+    const text = 'bye world\r\n';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\nbye \\\n  world\\r\\n"""\n');
     expect(parse(patched)).toEqual({ text });
   });
 });
