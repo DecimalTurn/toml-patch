@@ -1208,7 +1208,7 @@ function sharedIntegerStyle(integers: IntegerNode[]): IntegerStyle | undefined {
     prefix,
     radix,
     uppercaseHex: radix === 16 && digits.some(d => /[A-F]/.test(d)) && !digits.some(d => /[a-f]/.test(d)),
-    minimumDigits: prefix ? sharedZeroPaddedWidth(digits) : 0,
+    minimumDigits: prefix ? sharedZeroPaddedWidth(integers.map(({ raw }) => raw)) : 0,
     plusSign: positives.length > 0 && positives.every(({ raw }) => raw.startsWith('+')),
     groupSizes: sharedIntegerGrouping(digits),
   };

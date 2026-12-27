@@ -215,6 +215,7 @@ describe('integers added to an array', () => {
     ['the radix prefix', '[0xff, 0x10]', [255, 16, 32], '[0xff, 0x10, 0x20]'],
     ['the digit case', '[0x10, 0xAB]', [16, 171, 205], '[0x10, 0xAB, 0xCD]'],
     ['the leading zeros', '[0b0001, 0b1000]', [1, 8, 2], '[0b0001, 0b1000, 0b0010]'],
+    ['the leading zeros of digits that look like a binary prefix', '[0x0bff]', [0x0bff, 1], '[0x0bff, 0x0001]'],
     ['the grouping of prefixed integers', '[0x00ff_0000]', [0xff0000, 1], '[0x00ff_0000, 0x0000_0001]'],
     ['the prefix in a nested array', '[[0o755], [0o644]]', [[0o755], [0o644], [0o600]], '[[0o755], [0o644], [0o600]]'],
     ['the plus sign', '[+1, -2]', [1, -2, 3, -4, 0], '[+1, -2, +3, -4, 0]'],
