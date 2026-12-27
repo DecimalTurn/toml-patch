@@ -42,18 +42,6 @@ describe('patching a CRLF document with a value containing a bare LF', () => {
       ));
       expect(parse(patched).literal).toEqual('new\r\nvalue');
     });
-
-    test('in a string that cannot keep its line-ending backslashes', () => {
-      // The original layout ends with a line break that is not in the new value, so regular
-      // formatting is used
-      const patched = patch(existing, { ...parse(existing), closed: 'new\nvalue' });
-
-      expect(patched).toEqual(replaceInFixture(
-        ['closed = """', 'old \\', '  text', '"""'],
-        ['closed = """', 'new', 'value"""']
-      ));
-      expect(parse(patched).closed).toEqual('new\r\nvalue');
-    });
   });
 
   describe('LF is kept when written as an escape sequence', () => {
@@ -72,6 +60,16 @@ describe('patching a CRLF document with a value containing a bare LF', () => {
         ['continued = """\\', '  new\\nvalue"""']
       ));
       expect(parse(patched).continued).toEqual('new\nvalue');
+    });
+
+    test('in a string that keeps its line-ending backslashes but not its last line break', () => {
+      const patched = patch(existing, { ...parse(existing), closed: 'new\nvalue' });
+
+      expect(patched).toEqual(replaceInFixture(
+        ['closed = """', 'old \\', '  text', '"""'],
+        ['closed = """', 'new\\nvalue"""']
+      ));
+      expect(parse(patched).closed).toEqual('new\nvalue');
     });
   });
 });

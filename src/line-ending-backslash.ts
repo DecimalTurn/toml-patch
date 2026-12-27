@@ -157,6 +157,22 @@ export function rebuildLineContinuation(
     ?? defaultProto;
   const tailProto = contentSegments[contentSegments.length - 1] ?? contProto;
 
+  // The line break before a closing delimiter on its own line is part of the value, unless
+  // a line-ending backslash trims it. When it is part of the value, the line breaks at the
+  // end of the new value decide where the closing delimiter goes.
+  let closing = '';
+  if (hasClosingIndent) {
+    if (contentSegments.length > 0 && !tailProto.hasBackslash) {
+      const finalLineBreaks = newlineChar === '\r\n' ? /(?:\r\n[\t ]*)+$/ : /(?:(?<!\r)\n[\t ]*)+$/;
+      closing = escaped.match(finalLineBreaks)?.[0] ?? '';
+      escaped = escaped.slice(0, escaped.length - closing.length);
+    } else if (tailProto.content !== '' || !tailProto.hasBackslash) {
+      // When the last line only has a backslash, it was purely structural (it only skipped
+      // whitespace before the closing delimiter), so the delimiter goes inline instead.
+      closing = `${newlineChar}${closingIndent}`;
+    }
+  }
+
   // Record blank groups between consecutive content segments.
   // blankGroups[i] = the original blank lines (preserving their content) between
   // contentSegments[i] and [i+1].
@@ -414,11 +430,7 @@ export function rebuildLineContinuation(
               : `${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
           }
 
-          const useClosingIndentEarly = hasClosingIndent && !(tailProto.hasBackslash && tailProto.content === '');
-          if (useClosingIndentEarly) {
-            return `${openingPrefix}${rebuiltLines.join(newlineChar)}${newlineChar}${closingIndent}${delimiter}`;
-          }
-          return `${openingPrefix}${rebuiltLines.join(newlineChar)}${delimiter}`;
+          return `${openingPrefix}${rebuiltLines.join(newlineChar)}${closing}${delimiter}`;
         }
       }
 
@@ -486,11 +498,7 @@ export function rebuildLineContinuation(
           }
         }
 
-        const useClosingIndentEarly = hasClosingIndent && !(tailProto.hasBackslash && tailProto.content === '');
-        if (useClosingIndentEarly) {
-          return `${openingPrefix}${rebuiltLines.join(newlineChar)}${newlineChar}${closingIndent}${delimiter}`;
-        }
-        return `${openingPrefix}${rebuiltLines.join(newlineChar)}${delimiter}`;
+        return `${openingPrefix}${rebuiltLines.join(newlineChar)}${closing}${delimiter}`;
       }
     }
 
@@ -545,13 +553,5 @@ export function rebuildLineContinuation(
     }
   }
 
-  // When the tail prototype had no content, its backslash was purely structural (it only
-  // skipped whitespace before the closing delimiter). In that case close inline instead
-  // of preserving the closing-indent format.
-  const useClosingIndent = hasClosingIndent && !(tailProto.hasBackslash && tailProto.content === '');
-
-  if (useClosingIndent) {
-    return `${openingPrefix}${rebuiltLines.join(newlineChar)}${newlineChar}${closingIndent}${delimiter}`;
-  }
-  return `${openingPrefix}${rebuiltLines.join(newlineChar)}${delimiter}`;
+  return `${openingPrefix}${rebuiltLines.join(newlineChar)}${closing}${delimiter}`;
 }
