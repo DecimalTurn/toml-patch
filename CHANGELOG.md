@@ -35,6 +35,8 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (lite): stop counting underscores as decimals when editing a number in exponent notation (`1.0_0e3` -> `2.00e3` instead of `2.000e3`). ([#362])
 - Patching (full): keep the decimals and exponent notation of floats edited inside an array (`[1.0, 2.0]` -> `[3.0, 2.0]`). ([#362])
 - Patching (full): write `-nan` when a signed NaN is replaced by a negative one (`+nan` -> `-nan`). ([#362])
+- Patching (full): keep the leading zeros in the exponent of edited floats (`1e05` -> `2e06`). ([#364])
+- Patching (full): write numbers added to an array in exponent notation when its other numbers all use it (`[1e05, 2e06]` -> `[1e05, 2e06, 3e07]`). ([#364])
 
 ## [3.3.6] - 2026-12-14
 
@@ -627,6 +629,7 @@ This first forked version from [timhall/toml-patch](https://github.com/timhall/t
 [#359]: https://github.com/DecimalTurn/toml-patch/issues/359
 [#360]: https://github.com/DecimalTurn/toml-patch/pull/360
 [#362]: https://github.com/DecimalTurn/toml-patch/pull/362
+[#364]: https://github.com/DecimalTurn/toml-patch/issues/364
 [#366]: https://github.com/DecimalTurn/toml-patch/pull/366
 [0e66e68]: https://github.com/DecimalTurn/toml-patch/commit/0e66e68cbf42a07bc44445e46c3ea7bea97f95c1
 [f97d571]: https://github.com/DecimalTurn/toml-patch/commit/f97d57194952b6603f0fcd686c32d3ae52a2c903
