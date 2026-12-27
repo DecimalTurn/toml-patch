@@ -14,10 +14,6 @@ Version labels identify the affected distribution: (full) is the standard packag
 ### Changed
 
 - Patching (full): warn when the line endings in a string value are normalized to match the document or the `newLine` option, since the value then reads back differently. ([#366])
-- Patching (full): keep line-ending backslashes in edited multiline strings when the new value has different leading or trailing spaces. ([#366])
-- Patching (full): keep line-ending backslashes in edited multiline strings when the closing delimiter is on its own line, whether or not the new value ends with a newline. ([#368])
-- Patching (full): keep line-ending backslashes in edited multiline strings when the new value contains Unicode spaces, such as a non-breaking space. ([#369])
-- Patching (full): keep line-ending backslashes in edited multiline strings when the first line is removed and the next one is indented. ([#372])
 
 ### Fixed
 
@@ -42,6 +38,10 @@ Version labels identify the affected distribution: (full) is the standard packag
 - Patching (full): write `-nan` when a signed NaN is replaced by a negative one (`+nan` -> `-nan`). ([#362])
 - Patching (full): keep the leading zeros in the exponent of edited floats (`1e05` -> `2e06`). ([#364])
 - Patching (full): write numbers added to an array in exponent notation when its other numbers all use it (`[1e05, 2e06]` -> `[1e05, 2e06, 3e07]`). ([#364])
+- Patching (full): keep line-ending backslashes in edited multiline strings when the new value has different leading or trailing spaces. ([#366])
+- Patching (full): keep line-ending backslashes in edited multiline strings when the closing delimiter is on its own line, whether or not the new value ends with a newline. ([#368])
+- Patching (full): keep line-ending backslashes in edited multiline strings when the new value contains Unicode spaces, such as a non-breaking space. ([#369])
+- Patching (full): keep line-ending backslashes in edited multiline strings when the first line is removed and the next one is indented. ([#372])
 
 ## [3.3.6] - 2026-12-14
 
