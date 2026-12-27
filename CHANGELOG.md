@@ -9,6 +9,8 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ## [Unreleased]
 
+## [3.3.7] - 2026-12-27
+
 ### Changed
 
 - Patching (full): warn when the line endings in a string value are normalized to match the document or the `newLine` option, since the value then reads back differently. ([#366])
