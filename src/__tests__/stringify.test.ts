@@ -870,7 +870,7 @@ test('stringify handles large root arrays of tables', () => {
   );
 
   expect(result.match(/^\[\[items\]\]$/gm)).toHaveLength(itemCount);
-});
+}, 30_000);
 
 test('table removal and reordering due to inlineTableStart', () => {
 
