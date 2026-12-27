@@ -69,8 +69,8 @@ function findPositionsInsideEscapes(escaped: string): Set<number> {
  *   May contain real newline characters; this function handles their encoding.
  * @param newlineChar - The newline character to use (`'\n'` or `'\r\n'`).
  * @returns The reconstructed raw TOML string, or `null` if the value cannot be
- *   represented in line-continuation format (e.g. values with leading spaces or
- *   a trailing space count that doesn't match the original layout).
+ *   represented in line-continuation format (e.g. values with only whitespace
+ *   after a `"""\<NL>` opening).
  */
 export function rebuildLineContinuation(
   existingRaw: string,
@@ -183,13 +183,18 @@ export function rebuildLineContinuation(
     !seg.hasBackslash && i < contentSegments.length - 1
   );
 
-  const isLeadingNewlineOpening = openingPrefix === `${delimiter}${newlineChar}`;
-  // In `"""<NL>` mode, derive the first-line indent from the value's own leading
-  // whitespace so packing sees only "content". In `"""\<NL>` mode there is no
-  // structural indent, so any leading space in the value must be rejected.
-  const newFirstIndent = isLeadingNewlineOpening && contentSegments.length > 0
-    ? escaped.match(/^[\t ]*/)?.[0] ?? ''
-    : '';
+  // TOML only trims the whitespace after a line-ending backslash, so the leading whitespace
+  // of the value has to come before the first one. In `"""\<NL>` mode it goes on the opening
+  // line. In the other modes, it is the indent of the first line.
+  const leadingWhitespace = escaped.match(/^[\t ]*/)?.[0] ?? '';
+  const isFirstIndentContent = openingPrefix !== `${delimiter}\\${newlineChar}`;
+  if (!isFirstIndentContent && leadingWhitespace.length > 0) {
+    // Without any text, a regular string is clearer
+    if (leadingWhitespace.length === escaped.length) return null;
+    openingPrefix = `${delimiter}${leadingWhitespace}\\${newlineChar}`;
+  }
+  const getOriginalLineIndent = (index: number): string =>
+    isFirstIndentContent && index === 0 ? leadingWhitespace : contentSegments[index].indent;
 
   // Helper: greedy word-packer. Splits content at whitespace boundaries to honour
   // maxLength, appending the whitespace run as trailing ws before the line-continuation.
@@ -203,7 +208,8 @@ export function rebuildLineContinuation(
         const spaceTok = tokens[ti];
         const nextWord = tokens[ti + 1];
         if (!nextWord) {
-          // Trailing space with no following word — drop it
+          // Trailing spaces with no following word are part of the value
+          line += spaceTok;
           ti++;
           break;
         }
@@ -251,21 +257,9 @@ export function rebuildLineContinuation(
     isLiteralLineBreakPath = true;
     const logicalLines = escaped.split(newlineChar);
 
-    // Guard: first logical line's content must not start with a space after stripping
-    // the structural first-line indent.
-    const firstLineInput = logicalLines[0].slice(newFirstIndent.length);
-    if (firstLineInput.length > 0 && firstLineInput[0] === ' ') return null;
-
-    // Guard: final logical line's trailing space count must match tailProto.
-    const lastLineInput = logicalLines[logicalLines.length - 1];
-    if (lastLineInput.length > 0) {
-      const trailingSpaces = lastLineInput.length - lastLineInput.trimEnd().length;
-      if (trailingSpaces !== tailProto.trailingWs.length) return null;
-    }
-
     for (let li = 0; li < logicalLines.length; li++) {
       const rawLine = logicalLines[li];
-      const adjusted = li === 0 ? rawLine.slice(newFirstIndent.length) : rawLine;
+      const adjusted = li === 0 ? rawLine.slice(leadingWhitespace.length) : rawLine;
       const logicalLineIndent = adjusted.match(/^[\t ]*/)?.[0] ?? '';
       const logicalLineContent = adjusted.slice(logicalLineIndent.length);
       const packedLines = packContent(logicalLineContent);
@@ -290,14 +284,7 @@ export function rebuildLineContinuation(
     const packInput = escaped
       .replace(/\r\n/g, '\\r\\n')
       .replace(/\n/g, '\\n')
-      .slice(newFirstIndent.length);
-
-    // Guard: leading space would be silently consumed by LC indent mechanics.
-    if (packInput.length > 0) {
-      if (packInput[0] === ' ') return null;
-      const trailingSpaces = packInput.length - packInput.trimEnd().length;
-      if (trailingSpaces !== tailProto.trailingWs.length) return null;
-    }
+      .slice(leadingWhitespace.length);
 
     // ── Prefix + suffix preservation ────────────────────────────────────────────
     // Identify unchanged leading and trailing segments so only the genuinely changed
@@ -360,7 +347,7 @@ export function rebuildLineContinuation(
           // 1. Emit preserved prefix lines verbatim (all have continuation backslash).
           for (let i = 0; i < preservedCount; i++) {
             const seg = contentSegments[i];
-            rebuiltLines.push(`${seg.indent}${seg.content}${seg.trailingWs}\\`);
+            rebuiltLines.push(`${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
             if (i < preservedCount - 1 && i < blankGroups.length && blankGroups[i].length > 0) {
               for (const bl of blankGroups[i]) rebuiltLines.push(bl);
             }
@@ -384,10 +371,9 @@ export function rebuildLineContinuation(
               const origIdx = preservedCount + j;
               const origSeg = origIdx < contentSegments.length ? contentSegments[origIdx] : null;
               const indent = origSeg
-                ? (isLeadingNewlineOpening && origIdx === 0 ? newFirstIndent : origSeg.indent)
+                ? getOriginalLineIndent(origIdx)
                 : contProto.indent;
-              const trailing = newContent.length > 0 && /\s$/.test(newContent) ? '' : (middleInput.endsWith(' ') ? ' ' : '');
-              rebuiltLines.push(`${indent}${newContent}${trailing}\\`);
+              rebuiltLines.push(`${indent}${newContent}\\`);
               if (j < midLines.length - 1 && !hasEncodedNewlines) {
                 const bgIdx = preservedCount + j;
                 if (bgIdx < blankGroups.length && blankGroups[bgIdx].length > 0) {
@@ -424,8 +410,8 @@ export function rebuildLineContinuation(
               }
             }
             rebuiltLines.push(isTail
-              ? `${seg.indent}${seg.content}${seg.trailingWs}${seg.hasBackslash && seg.content !== '' ? '\\' : ''}`
-              : `${seg.indent}${seg.content}${seg.trailingWs}\\`);
+              ? `${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}${seg.hasBackslash && seg.content !== '' ? '\\' : ''}`
+              : `${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
           }
 
           const useClosingIndentEarly = hasClosingIndent && !(tailProto.hasBackslash && tailProto.content === '');
@@ -448,7 +434,7 @@ export function rebuildLineContinuation(
         // Emit preserved original continuation lines verbatim.
         for (let i = 0; i < preservedCount; i++) {
           const seg = contentSegments[i];
-          rebuiltLines.push(`${seg.indent}${seg.content}${seg.trailingWs}\\`);
+          rebuiltLines.push(`${getOriginalLineIndent(i)}${seg.content}${seg.trailingWs}\\`);
           // Emit blank groups that fall between preserved segments.
           if (i < preservedCount - 1 && i < blankGroups.length && blankGroups[i].length > 0) {
             for (const bl of blankGroups[i]) rebuiltLines.push(bl);
@@ -461,7 +447,7 @@ export function rebuildLineContinuation(
           const lastSeg = contentSegments[preservedCount - 1];
           const backslash = tailProto.hasBackslash && lastSeg.content !== '' ? '\\' : '';
           rebuiltLines[rebuiltLines.length - 1] =
-            `${lastSeg.indent}${lastSeg.content}${tailProto.trailingWs}${backslash}`;
+            `${getOriginalLineIndent(preservedCount - 1)}${lastSeg.content}${lastSeg.trailingWs}${backslash}`;
         } else {
           // Pack only the remaining (changed) portion of the content.
           const newPackedLines = packContent(remainingInput);
@@ -478,12 +464,12 @@ export function rebuildLineContinuation(
             const origIdx = preservedCount + j;
             const origSeg = origIdx < contentSegments.length ? contentSegments[origIdx] : null;
             const indent = origSeg
-              ? (isLeadingNewlineOpening && origIdx === 0 ? newFirstIndent : origSeg.indent)
+              ? getOriginalLineIndent(origIdx)
               : (isLastNew ? tailProto.indent : contProto.indent);
             let trailing: string;
             let backslash: string;
             if (isLastNew) {
-              trailing = tailProto.trailingWs;
+              trailing = '';
               backslash = tailProto.hasBackslash && tailProto.content !== '' ? '\\' : '';
             } else {
               trailing = newContent.length > 0 && /\s$/.test(newContent) ? '' : ' ';
@@ -516,30 +502,27 @@ export function rebuildLineContinuation(
   for (let i = 0; i < newContentLines.length; i++) {
     const isGlobalLast = i === newContentLines.length - 1;
     const isParaEnd = paraEndIndices.has(i);
-    // Paragraph-end lines and the global last line both use tail-like properties:
-    // no backslash, tailProto trailing whitespace.
+    // Paragraph-end lines and the global last line are both tail-like: they end with the
+    // value's own trailing spaces, which packContent keeps.
     const isTailLike = isGlobalLast || isParaEnd;
 
     const origSeg = i < contentSegments.length ? contentSegments[i] : null;
-    // In `"""<NL>` mode the first segment's indent is part of the decoded value, so
-    // we use the new value's own leading whitespace (newFirstIndent) for i === 0,
-    // letting the value's leading whitespace differ from the original freely.
     const indent = isLiteralLineBreakPath && logicalLineStartIndices.has(i) && i > 0
       ? (logicalLineStartIndentByIndex.get(i) ?? '')
       : (origSeg
-        ? (isLeadingNewlineOpening && i === 0 ? newFirstIndent : origSeg.indent)
+        ? getOriginalLineIndent(i)
         : (isTailLike ? tailProto.indent : contProto.indent));
     const newContent = newContentLines[i];
 
     let trailing: string;
     let backslash: string;
     if (isTailLike && isGlobalLast) {
-      trailing = tailProto.trailingWs;
+      trailing = '';
       backslash = tailProto.hasBackslash && tailProto.content !== '' ? '\\' : '';
     } else if (isTailLike) {
       // Paragraph-end line: no backslash so the following newline is literal,
       // creating a blank-line paragraph separator in the TOML source.
-      trailing = tailProto.trailingWs;
+      trailing = '';
       backslash = '';
     } else {
       // Continuation line within a paragraph.

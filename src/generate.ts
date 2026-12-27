@@ -28,6 +28,7 @@ import { LocalDate, LocalTime } from './parse-toml';
 import { padFractionalSeconds } from './date-format';
 import { shiftNode } from './writer';
 import { rebuildLineContinuation } from './line-ending-backslash';
+import { parseString } from './parse-string';
 import { IS_BARE_KEY } from './tokenizer';
 import { canUseLiteralString, canUseMultilineLiteral } from './literal-string';
 import { escapeStringContent, upperCaseHexEscapes } from './escape-preference';
@@ -283,6 +284,15 @@ function multilineLeadingNewLine(existingRaw: string, delimiter: string, content
   return content.startsWith('\n') ? '\n' : '';
 }
 
+/** Checks that a raw string is valid and decodes to the expected value. */
+function isDecodedAs(raw: string, value: string): boolean {
+  try {
+    return parseString(raw) === value;
+  } catch {
+    return false;
+  }
+}
+
 function generateMultilineBasicString(value: string, existingRaw: string, escapeSequenceUpperCase = true): String {
   const escaped = escapeStringContent(value, existingRaw, 'multiline-basic', escapeSequenceUpperCase);
 
@@ -296,7 +306,9 @@ function generateMultilineBasicString(value: string, existingRaw: string, escape
   // then a single trailing backslash at end-of-line.
   if (/(^|[^\\])(\\\\)*\\$/m.test(existingValue)) {
     const rebuilt = rebuildLineContinuation(existingRaw, escaped);
-    if (rebuilt !== null) {
+    // Keeping the original layout can change the value, since whitespace around a
+    // line-ending backslash is not always content. The regular formatting is always exact.
+    if (rebuilt !== null && isDecodedAs(rebuilt, value)) {
       raw = rebuilt;
     }
   }

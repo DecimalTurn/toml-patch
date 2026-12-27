@@ -330,10 +330,9 @@ export function patchCst(
     ? applyRequestedRootKeyOrder(updated, updated_js_raw, diffing_fmt, useTemporal)
     : updated_js_raw;
   if (!format.updateOrder && valuesEqualIterative(existing_js, updated_js)) {
-    return {
-      tomlString: toTOML(items, format),
-      document: existing_document
-    };
+    const tomlString = toTOML(items, format);
+    warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
+    return { tomlString, document: existing_document };
   }
   const changes = reorder(coalesceStructuralReplacements(
     existing_document,
@@ -346,10 +345,9 @@ export function patchCst(
   ));
 
   if (changes.length === 0) {
-    return {
-      tomlString: toTOML(items, format),
-      document: existing_document
-    };
+    const tomlString = toTOML(items, format);
+    warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
+    return { tomlString, document: existing_document };
   }
 
   const existingSource = items.length > 0 ? getNodeSource(items[0]) : undefined;
@@ -390,6 +388,8 @@ export function patchCst(
     toTOMLCursor(patched_document.items, format),
     format
   );
+
+  warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
 
   return {
     tomlString,
@@ -1498,6 +1498,63 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
       }
     }
   }
+}
+
+/** Formats a path for a warning, e.g. `servers[0].name`. */
+function formatPathForWarning(path: Path): string {
+  return path.reduce<string>((formatted, part) => {
+    if (typeof part === 'number') return `${formatted}[${part}]`;
+    const key = IS_BARE_KEY.test(part) ? part : JSON.stringify(part);
+    return formatted ? `${formatted}.${key}` : key;
+  }, '');
+}
+
+/**
+ * Warns about the requested strings that read back differently because the output uses a
+ * single line ending. Newlines written as escape sequences keep the value intact, so the
+ * output is parsed to tell them apart. That only happens when a requested string contains
+ * the other line ending and the output has a multiline string.
+ */
+function warnAboutNormalizedNewlines(requested: any, tomlString: string, newLine: string): void {
+  interface Entry { value: any; key?: string | number; parent?: Entry }
+  const candidates: Array<{ entry: Entry; normalized: string }> = [];
+  const pending: Entry[] = [{ value: requested }];
+  while (pending.length > 0) {
+    const entry = pending.pop()!;
+    const { value } = entry;
+    if (typeof value === 'string') {
+      if (!value.includes('\n')) continue;
+      const normalized = value.replace(/\r\n|\n/g, newLine);
+      if (normalized !== value) candidates.push({ entry, normalized });
+    } else if (Array.isArray(value)) {
+      for (let index = value.length - 1; index >= 0; index--) {
+        pending.push({ value: value[index], key: index, parent: entry });
+      }
+    } else if (isObject(value)) {
+      for (const key of Object.keys(value).reverse()) {
+        pending.push({ value: value[key], key, parent: entry });
+      }
+    }
+  }
+  if (candidates.length === 0 || !(tomlString.includes('"""') || tomlString.includes("'''"))) return;
+
+  const written = toJS(parseTOML(tomlString));
+  const pathOf = (entry: Entry): Path => {
+    const path: Path = [];
+    for (let current = entry; current.parent; current = current.parent) path.push(current.key!);
+    return path.reverse();
+  };
+  const keys = candidates
+    .map(({ entry, normalized }) => ({ path: pathOf(entry), normalized }))
+    .filter(({ path, normalized }) =>
+      path.reduce<any>((value, part) => value?.[part], written) === normalized)
+    .map(({ path }) => formatPathForWarning(path));
+  if (keys.length === 0) return;
+
+  console.warn(
+    `toml-patch: Line endings in string values were normalized to ` +
+    `${newLine === '\r\n' ? 'CRLF' : 'LF'} (keys: ${keys.join(', ')})`
+  );
 }
 
 /**

@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto eol=lf
+
+# Demonstrates patching a CRLF document, so it must keep its line endings
+src/__fixtures__/crlf-multiline-strings.toml text eol=crlf

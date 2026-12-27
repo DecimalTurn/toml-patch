@@ -1,0 +1,15 @@
+# This file uses CRLF line endings
+single = "old"
+basic = """
+old
+text"""
+literal = '''
+old
+text'''
+continued = """\
+  old \
+  text"""
+closed = """
+old \
+  text
+"""

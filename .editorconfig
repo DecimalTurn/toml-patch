@@ -14,3 +14,6 @@ indent_size = 2
 [*.{json,yml,yaml-tmlanguage}]
 indent_style = space
 indent_size = 2
+
+[src/__fixtures__/crlf-multiline-strings.toml]
+end_of_line = crlf
