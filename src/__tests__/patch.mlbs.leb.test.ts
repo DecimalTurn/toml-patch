@@ -1923,3 +1923,28 @@ describe('Closing delimiter on its own line in LEB strings', () => {
     expect(parse(patched)).toEqual({ text });
   });
 });
+
+// https://github.com/DecimalTurn/toml-patch/issues/369
+describe('Unicode spaces in LEB strings', () => {
+  test.each([
+    ['a non-breaking space', '\u00a0'],
+    ['an em space', '\u2003'],
+    ['an ideographic space', '\u3000'],
+  ])('should keep the layout when the new value contains %s', (_, space) => {
+    const existing = 'text = """\\\n  one two \\\n  three"""\n';
+
+    {
+      const text = `one${space}2 three`;
+      const patched = patch(existing, { text });
+      expect(patched).toEqual(`text = """\\\n  one${space}2 \\\n  three"""\n`);
+      expect(parse(patched)).toEqual({ text });
+    }
+    {
+      // At both ends of a line, where TOML would trim a regular space
+      const text = `one two ${space}3${space}`;
+      const patched = patch(existing, { text });
+      expect(patched).toEqual(`text = """\\\n  one two \\\n  ${space}3${space}"""\n`);
+      expect(parse(patched)).toEqual({ text });
+    }
+  });
+});

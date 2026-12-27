@@ -215,12 +215,13 @@ export function rebuildLineContinuation(
   // Helper: greedy word-packer. Splits content at whitespace boundaries to honour
   // maxLength, appending the whitespace run as trailing ws before the line-continuation.
   const packContent = (input: string): string[] => {
-    const tokens = input.match(/\S+| +/g) ?? [];
+    // Only spaces and tabs are whitespace in TOML, so Unicode spaces are part of the words.
+    const tokens = input.match(/[^\t ]+|[\t ]+/g) ?? [];
     const lines: string[] = [];
     let ti = 0;
     while (ti < tokens.length) {
       let line = tokens[ti++]; // always take at least one word token
-      while (ti < tokens.length && tokens[ti][0] === ' ') {
+      while (ti < tokens.length && /^[\t ]/.test(tokens[ti])) {
         const spaceTok = tokens[ti];
         const nextWord = tokens[ti + 1];
         if (!nextWord) {
@@ -358,8 +359,8 @@ export function rebuildLineContinuation(
       // the middle lines cannot absorb words that belong to the unchanged suffix.
       if (suffixCount > 0) {
         const middleInput = packInput.slice(consumedChars, packInput.length - suffixChars);
-        // Guard: middle must not start with a space.
-        if (middleInput.length === 0 || middleInput[0] !== ' ') {
+        // Guard: middle must not start with whitespace.
+        if (!/^[\t ]/.test(middleInput)) {
           // 1. Emit preserved prefix lines verbatim (all have continuation backslash).
           for (let i = 0; i < preservedCount; i++) {
             const seg = contentSegments[i];
@@ -441,7 +442,7 @@ export function rebuildLineContinuation(
       if (
         preservedCount > 0 &&
         (consumedChars === packInput.length ||
-          (remainingInput.length > 0 && remainingInput[0] !== ' '))
+          /^[^\t ]/.test(remainingInput))
       ) {
         // Emit preserved original continuation lines verbatim.
         for (let i = 0; i < preservedCount; i++) {
@@ -484,7 +485,7 @@ export function rebuildLineContinuation(
               trailing = '';
               backslash = tailProto.hasBackslash && tailProto.content !== '' ? '\\' : '';
             } else {
-              trailing = newContent.length > 0 && /\s$/.test(newContent) ? '' : ' ';
+              trailing = /[\t ]$/.test(newContent) ? '' : ' ';
               backslash = '\\';
             }
             rebuiltLines.push(`${indent}${newContent}${trailing}${backslash}`);
@@ -534,7 +535,7 @@ export function rebuildLineContinuation(
       backslash = '';
     } else {
       // Continuation line within a paragraph.
-      trailing = newContent.length > 0 && /\s$/.test(newContent) ? '' : ' ';
+      trailing = /[\t ]$/.test(newContent) ? '' : ' ';
       backslash = '\\';
     }
     rebuiltLines.push(`${indent}${newContent}${trailing}${backslash}`);
