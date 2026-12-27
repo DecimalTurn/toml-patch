@@ -1948,3 +1948,39 @@ describe('Unicode spaces in LEB strings', () => {
     }
   });
 });
+
+// https://github.com/DecimalTurn/toml-patch/issues/372
+describe('Removing the first line of LEB strings', () => {
+  test.each([
+    ['directly after the delimiter', ''],
+    ['after a leading newline', '\n'],
+    ['after a line-ending backslash', '\\\n'],
+  ])('should keep the layout when the text starts %s', (_, opening) => {
+    const existing = `text = """${opening}one \\\n  two \\\n    three"""\n`;
+    // After a line-ending backslash, the indent is not part of the value
+    const indent = opening === '\\\n' ? '  ' : '';
+
+    const text = 'two three';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual(`text = """${opening}${indent}two \\\n    three"""\n`);
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should use the leading spaces of the new value', () => {
+    const existing = 'text = """\none \\\n  two \\\n  three"""\n';
+
+    const text = '    two three';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\n    two \\\n  three"""\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+
+  test('should keep the last line when all the others are removed', () => {
+    const existing = 'text = """\none \\\n  two \\\n  three\\\n  """\n';
+
+    const text = 'three';
+    const patched = patch(existing, { text });
+    expect(patched).toEqual('text = """\nthree\\\n  """\n');
+    expect(parse(patched)).toEqual({ text });
+  });
+});
