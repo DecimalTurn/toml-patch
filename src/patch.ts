@@ -20,7 +20,6 @@ import {
   isInlineTable,
   isInlineItem,
   isString,
-  String as StringNode,
   isBoolean,
   isComment,
   isInteger as isIntegerNode,
@@ -55,7 +54,6 @@ import { applyKeyOrderMoves } from './update-order';
 import { generateInlineItem, generateTable, generateTableArray, generateString, generateKey, generateKeyValue, generateComment } from './generate';
 import { IS_BARE_KEY, createNewlineScanState } from './tokenizer';
 import { escapeStringContent } from './escape-preference';
-import { parseString } from './parse-string';
 import { countTrailingNewlines, resolveTomlFormat } from './toml-format';
 import { arrayHadTrailingCommas, tableHadTrailingCommas, postInlineItemRemovalAdjustment, calculateTableDepth, normalizeGeneratedInlineContainerRows, normalizeInlineContainerRows } from './formatter';
 import { DateFormatHelper, padFractionalSeconds } from './date-format';
@@ -332,10 +330,9 @@ export function patchCst(
     ? applyRequestedRootKeyOrder(updated, updated_js_raw, diffing_fmt, useTemporal)
     : updated_js_raw;
   if (!format.updateOrder && valuesEqualIterative(existing_js, updated_js)) {
-    return {
-      tomlString: toTOML(items, format),
-      document: existing_document
-    };
+    const tomlString = toTOML(items, format);
+    warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
+    return { tomlString, document: existing_document };
   }
   const changes = reorder(coalesceStructuralReplacements(
     existing_document,
@@ -348,10 +345,9 @@ export function patchCst(
   ));
 
   if (changes.length === 0) {
-    return {
-      tomlString: toTOML(items, format),
-      document: existing_document
-    };
+    const tomlString = toTOML(items, format);
+    warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
+    return { tomlString, document: existing_document };
   }
 
   const existingSource = items.length > 0 ? getNodeSource(items[0]) : undefined;
@@ -392,6 +388,8 @@ export function patchCst(
     toTOMLCursor(patched_document.items, format),
     format
   );
+
+  warnAboutNormalizedNewlines(updated_js, tomlString, format.newLine);
 
   return {
     tomlString,
@@ -1502,14 +1500,6 @@ function preserveFormatting(existing: Value, replacement: Value, format: TomlFor
   }
 }
 
-/**
- * Checks whether writing a string with the line ending of the document changes its value.
- * Newlines written as escape sequences and the ones that are only layout are not affected.
- */
-function isChangedByNewLine({ raw, value }: StringNode, newLine: string): boolean {
-  return raw.includes('\n') && parseString(raw.replace(/\r\n|\n/g, newLine)) !== value;
-}
-
 /** Formats a path for a warning, e.g. `servers[0].name`. */
 function formatPathForWarning(path: Path): string {
   return path.reduce<string>((formatted, part) => {
@@ -1517,6 +1507,54 @@ function formatPathForWarning(path: Path): string {
     const key = IS_BARE_KEY.test(part) ? part : JSON.stringify(part);
     return formatted ? `${formatted}.${key}` : key;
   }, '');
+}
+
+/**
+ * Warns about the requested strings that read back differently because the output uses a
+ * single line ending. Newlines written as escape sequences keep the value intact, so the
+ * output is parsed to tell them apart. That only happens when a requested string contains
+ * the other line ending and the output has a multiline string.
+ */
+function warnAboutNormalizedNewlines(requested: any, tomlString: string, newLine: string): void {
+  interface Entry { value: any; key?: string | number; parent?: Entry }
+  const candidates: Array<{ entry: Entry; normalized: string }> = [];
+  const pending: Entry[] = [{ value: requested }];
+  while (pending.length > 0) {
+    const entry = pending.pop()!;
+    const { value } = entry;
+    if (typeof value === 'string') {
+      if (!value.includes('\n')) continue;
+      const normalized = value.replace(/\r\n|\n/g, newLine);
+      if (normalized !== value) candidates.push({ entry, normalized });
+    } else if (Array.isArray(value)) {
+      for (let index = value.length - 1; index >= 0; index--) {
+        pending.push({ value: value[index], key: index, parent: entry });
+      }
+    } else if (isObject(value)) {
+      for (const key of Object.keys(value).reverse()) {
+        pending.push({ value: value[key], key, parent: entry });
+      }
+    }
+  }
+  if (candidates.length === 0 || !(tomlString.includes('"""') || tomlString.includes("'''"))) return;
+
+  const written = toJS(parseTOML(tomlString));
+  const pathOf = (entry: Entry): Path => {
+    const path: Path = [];
+    for (let current = entry; current.parent; current = current.parent) path.push(current.key!);
+    return path.reverse();
+  };
+  const keys = candidates
+    .map(({ entry, normalized }) => ({ path: pathOf(entry), normalized }))
+    .filter(({ path, normalized }) =>
+      path.reduce<any>((value, part) => value?.[part], written) === normalized)
+    .map(({ path }) => formatPathForWarning(path));
+  if (keys.length === 0) return;
+
+  console.warn(
+    `toml-patch: Line endings in string values were normalized to ` +
+    `${newLine === '\r\n' ? 'CRLF' : 'LF'} (keys: ${keys.join(', ')})`
+  );
 }
 
 /**
@@ -2162,17 +2200,7 @@ function applyChanges(
     entry: TableArray;
   } | undefined;
 
-  // Edited strings whose value changes because the output uses a single line ending.
-  const keysWithNormalizedNewlines = new Set<string>();
-
   changes.forEach(change => {
-    const preserveValueFormatting = (existing: Value, replacement: Value) => {
-      preserveFormatting(existing, replacement, format);
-      if (isString(replacement) && isChangedByNewLine(replacement, format.newLine)) {
-        keysWithNormalizedNewlines.add(formatPathForWarning(change.path));
-      }
-    };
-
     const parentPath = isAdd(change) ? change.path.slice(0, -1) : undefined;
     const aotAddPathKey = parentPath &&
       isInteger(last(change.path)) &&
@@ -3041,7 +3069,7 @@ function applyChanges(
           }
         }
 
-        preserveValueFormatting(existing.value, replacement.value);
+        preserveFormatting(existing.value, replacement.value, format);
         if (containerParent) {
           preserveAlignedInlineCommentColumn(containerParent, existing, existing.value, replacement.value);
         }
@@ -3061,7 +3089,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveValueFormatting(existing as Value, replacement as Value);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3203,7 +3231,7 @@ function applyChanges(
           }
         }
 
-        preserveValueFormatting(existingKeyValue.value, replacement.value);
+        preserveFormatting(existingKeyValue.value, replacement.value, format);
         parent = existingKeyValue;
         existing = existingKeyValue.value;
         replacement = replacement.value;
@@ -3216,7 +3244,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveValueFormatting(existing as Value, replacement as Value);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3293,7 +3321,7 @@ function applyChanges(
         }
 
         // Preserve formatting and edit the value within
-        preserveValueFormatting(existingKV.value, replacement.item.value);
+        preserveFormatting(existingKV.value, replacement.item.value, format);
         parent = existingKV;
         existing = existingKV.value;
         replacement = replacement.item.value;
@@ -3309,7 +3337,7 @@ function applyChanges(
             const freshValue = regenerateValue(jsValue, format);
             if (freshValue !== undefined) {
               replacement = freshValue;
-              preserveValueFormatting(existing as Value, replacement as Value);
+              preserveFormatting(existing as Value, replacement as Value, format);
             }
           }
         }
@@ -3672,7 +3700,7 @@ function applyChanges(
         if ((isString(existing.item) && isString(replacement.item)) ||
             (isIntegerNode(existing.item) && isIntegerNode(replacement.item)) ||
             (isFloat(existing.item) && (isFloat(replacement.item) || isIntegerNode(replacement.item)))) {
-          preserveValueFormatting(existing.item, replacement.item);
+          preserveFormatting(existing.item, replacement.item, format);
           replacement.loc = {
             start: { ...replacement.item.loc.start },
             end: { ...replacement.item.loc.end }
@@ -4912,14 +4940,6 @@ function applyChanges(
       replace(original, keyOwner, parentKey, replacementKey);
     }
   });
-
-  if (keysWithNormalizedNewlines.size > 0) {
-    console.warn(
-      `toml-patch: Line endings in new values were normalized to ` +
-      `${format.newLine === '\r\n' ? 'CRLF' : 'LF'} to match the document ` +
-      `(keys: ${[...keysWithNormalizedNewlines].join(', ')})`
-    );
-  }
 
   applyWrites(original);
 

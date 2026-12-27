@@ -235,7 +235,7 @@ parse(patch(existing, updated)).someKey === updated.someKey; // true
 The full `patch()` instead rewrites every newline in the output to `format.newLine`, which is
 document-level normalisation applied to string values too. That means the full pipeline can change
 your value: an `\n` written into a CRLF document comes back as `\r\n`. It logs a warning when that
-happens to a value you are writing. Choose accordingly.
+happens. Choose accordingly.
 
 ### 6. Multiline basic strings are not rebuilt with line continuations
 

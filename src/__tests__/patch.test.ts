@@ -8293,7 +8293,10 @@ describe('Mixed line endings', () => {
       'unrelated = 2', '\n'
     ].join(''));
 
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1][0]).toEqual(
+      'toml-patch: Line endings in string values were normalized to LF (keys: multi)'
+    );
     expect(spy.mock.calls[0][0]).toContain('Mixed line endings detected');
     expect(spy.mock.calls[0][0]).toContain('normalized to LF');
 
@@ -8318,7 +8321,10 @@ describe('Mixed line endings', () => {
 
     patch(existing, obj);
 
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1][0]).toEqual(
+      'toml-patch: Line endings in string values were normalized to CRLF (keys: multi)'
+    );
     expect(spy.mock.calls[0][0]).toContain('Mixed line endings detected');
     expect(spy.mock.calls[0][0]).toContain('normalized to CRLF');
 
@@ -8339,7 +8345,10 @@ describe('Mixed line endings', () => {
 
     patch(existing, obj);
 
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1][0]).toEqual(
+      'toml-patch: Line endings in string values were normalized to LF (keys: b)'
+    );
     expect(spy.mock.calls[0][0]).toContain('normalized to LF');
 
     spy.mockRestore();

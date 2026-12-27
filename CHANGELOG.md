@@ -11,7 +11,7 @@ Version labels identify the affected distribution: (full) is the standard packag
 
 ### Changed
 
-- Patching (full): warn when the line endings in a new value are normalized to match the document, since the value then reads back differently. ([#366])
+- Patching (full): warn when the line endings in a string value are normalized to match the document or the `newLine` option, since the value then reads back differently. ([#366])
 - Patching (full): keep line-ending backslashes in edited multiline strings when the new value has different leading or trailing spaces. ([#366])
 
 ### Fixed
