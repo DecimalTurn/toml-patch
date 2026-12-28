@@ -16,6 +16,7 @@ test('accepts each supported distribution label and ignores released entries', (
 
   assert.deepEqual(validateUnreleasedChangelog(changelog), {
     missingUnreleasedSection: false,
+    misplacedUnreleasedSection: false,
     invalidEntries: [],
   });
 });
@@ -32,6 +33,7 @@ test('reports Unreleased entries without a supported label and their line number
 
   assert.deepEqual(validateUnreleasedChangelog(changelog), {
     missingUnreleasedSection: false,
+    misplacedUnreleasedSection: false,
     invalidEntries: [{ line: 5, text: '- Missing a version label.' }],
   });
 });
@@ -39,6 +41,15 @@ test('reports Unreleased entries without a supported label and their line number
 test('reports a missing Unreleased section', () => {
   assert.deepEqual(validateUnreleasedChangelog('## [1.0.0]\n'), {
     missingUnreleasedSection: true,
+    misplacedUnreleasedSection: false,
+    invalidEntries: [],
+  });
+});
+
+test('reports an Unreleased section placed below a released version', () => {
+  assert.deepEqual(validateUnreleasedChangelog('## [1.0.0]\n\n## [Unreleased]\n'), {
+    missingUnreleasedSection: false,
+    misplacedUnreleasedSection: true,
     invalidEntries: [],
   });
 });

@@ -7,8 +7,11 @@ export function validateUnreleasedChangelog(content) {
   const unreleasedIndex = lines.findIndex((line) => /^## \[Unreleased\][ \t]*$/.test(line));
 
   if (unreleasedIndex === -1) {
-    return { missingUnreleasedSection: true, invalidEntries: [] };
+    return { missingUnreleasedSection: true, misplacedUnreleasedSection: false, invalidEntries: [] };
   }
+
+  const misplacedUnreleasedSection =
+    lines.findIndex((line) => /^## \[/.test(line)) !== unreleasedIndex;
 
   const invalidEntries = [];
   for (let i = unreleasedIndex + 1; i < lines.length; i++) {
@@ -20,7 +23,7 @@ export function validateUnreleasedChangelog(content) {
     }
   }
 
-  return { missingUnreleasedSection: false, invalidEntries };
+  return { missingUnreleasedSection: false, misplacedUnreleasedSection, invalidEntries };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -28,10 +31,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     ? resolve(process.argv[2])
     : resolve(fileURLToPath(new URL('../CHANGELOG.md', import.meta.url)));
   const content = readFileSync(changelogPath, 'utf8');
-  const { missingUnreleasedSection, invalidEntries } = validateUnreleasedChangelog(content);
+  const { missingUnreleasedSection, misplacedUnreleasedSection, invalidEntries } =
+    validateUnreleasedChangelog(content);
 
   if (missingUnreleasedSection) {
-    console.error('CHANGELOG.md must contain a "## [Unreleased]" section.');
+    console.error(
+      'CHANGELOG.md must contain a "## [Unreleased]" section. It is removed by each release: ' +
+        'add it back above the newest version and put your entry under it.'
+    );
+    process.exitCode = 1;
+  } else if (misplacedUnreleasedSection) {
+    console.error('The "## [Unreleased]" section of CHANGELOG.md must be above the newest version.');
     process.exitCode = 1;
   } else if (invalidEntries.length > 0) {
     for (const { line, text } of invalidEntries) {

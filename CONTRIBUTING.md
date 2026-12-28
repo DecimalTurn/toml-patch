@@ -201,7 +201,7 @@ This command runs typechecking, builds the project, and then runs all tests and 
 
 1. Create a new branch for your feature or fix: `git checkout -b my-feature-branch`
 2. Make your changes
-3. **Update the CHANGELOG.md** - Add an entry describing your changes under the `[Unreleased]` section
+3. **Update the CHANGELOG.md** - Add an entry describing your changes under the `[Unreleased]` section. Each release removes this header, so if it is missing, add `## [Unreleased]` back above the newest version
 4. Run `pnpm run typecheck` to ensure no type errors
 5. Run `pnpm run build` to compile your changes
 6. Run `pnpm run test:all` to verify all tests pass

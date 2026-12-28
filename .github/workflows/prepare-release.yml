@@ -88,8 +88,15 @@ jobs:
       - name: Update CHANGELOG.md
         if: github.event.inputs.version_bump != 'no-bump'
         run: |
-          today=$(date +%Y-%m-%d)
-          sed -i "s/## \[Unreleased\]/## [Unreleased]\n\n## [${{ steps.next_version.outputs.version }}] - $today/" CHANGELOG.md
+          heading="## [${{ steps.next_version.outputs.version }}] - $(date +%Y-%m-%d)"
+          # The Unreleased heading becomes the version heading. The next PR adds
+          # it back, which is enforced by the Changelog Check workflow.
+          if grep -qE '^## \[Unreleased\][[:space:]]*$' CHANGELOG.md; then
+            sed -E -i "s/^## \[Unreleased\][[:space:]]*$/$heading/" CHANGELOG.md
+          else
+            echo "::warning file=CHANGELOG.md::No Unreleased section found, adding an empty section for this version."
+            sed -i "0,/^## \[/s//$heading\n\n## [/" CHANGELOG.md
+          fi
 
       - name: Update version-pinned README links
         if: github.event.inputs.version_bump != 'no-bump'

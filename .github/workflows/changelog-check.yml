@@ -24,6 +24,7 @@ jobs:
           node-version: 22.x
 
       - name: Ensure CHANGELOG.md updated
+        id: changelog
         shell: bash
         run: |
           set -euo pipefail
@@ -44,6 +45,7 @@ jobs:
           )
           if ! grep -qvxF "${exempt_files[@]}" changed_files.txt; then
             echo "Only exempt files changed, no changelog entry is needed."
+            echo "required=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -51,9 +53,13 @@ jobs:
             echo "::error file=CHANGELOG.md::This PR must include an update to CHANGELOG.md."
             exit 1
           fi
+          echo "required=true" >> "$GITHUB_OUTPUT"
 
-      - name: Validate Unreleased version labels
+      # The Prepare-Release workflow removes the Unreleased heading, so the first
+      # PR after a release must add it back.
+      - name: Validate Unreleased section and version labels
+        if: ${{ steps.changelog.outputs.required == 'true' }}
         run: node scripts/check-unreleased-changelog.mjs
 
-      - name: Test changelog label validation
+      - name: Test changelog validation
         run: node --test scripts/check-unreleased-changelog.test.mjs
