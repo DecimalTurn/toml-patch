@@ -92,7 +92,7 @@
   },
   "devDependencies": {
     "@codspeed/tinybench-plugin": "^6.1.1",
-    "@decimalturn/toml-patch": "npm:@decimalturn/toml-patch@3.3.2",
+    "@decimalturn/toml-patch": "npm:@decimalturn/toml-patch@3.3.7",
     "@faker-js/faker": "^10.6.0",
     "@js-temporal/polyfill": "^0.5.1",
     "@playwright/test": "^1.59.1",
@@ -102,7 +102,7 @@
     "dedent": "^1.5.3",
     "glob": "^15.0.0",
     "js-yaml": "4.3.3",
-    "jsr": "^0.14.0",
+    "jsr": "^0.16.0",
     "mri": "^1",
     "npm-run-all2": "^9.0.0",
     "oxlint": "^1.55.0",
@@ -111,7 +111,7 @@
     "tinybench": "^6.2.2",
     "tsdown": "^0.23.0",
     "tslib": "^2.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.0.0"
   },
   "prettier": {
