@@ -58,7 +58,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Restore seed progress
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .fuzz-seed-state
           key: fuzz-seed-progress-${{ github.run_id }}-${{ github.run_attempt }}
@@ -151,7 +151,7 @@ jobs:
 
       - name: Save seed progress
         if: ${{ always() && steps.run-fuzz.outcome != 'skipped' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .fuzz-seed-state
           key: fuzz-seed-progress-${{ github.run_id }}-${{ github.run_attempt }}
